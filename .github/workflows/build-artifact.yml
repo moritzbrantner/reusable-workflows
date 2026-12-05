@@ -480,7 +480,7 @@ jobs:
       - name: Cache Bun
         id: bun-cache
         if: ${{ steps.reuse.outputs.hit != 'true' && inputs.cache_bun }}
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles(inputs.bun_cache_dependency_path) }}
@@ -490,7 +490,7 @@ jobs:
       - name: Cache npm
         id: npm-cache
         if: ${{ steps.reuse.outputs.hit != 'true' && inputs.cache_node }}
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles(inputs.npm_cache_dependency_path) }}
@@ -500,7 +500,7 @@ jobs:
       - name: Cache Cargo
         id: cargo-cache
         if: ${{ steps.reuse.outputs.hit != 'true' && inputs.cache_cargo }}
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry
@@ -521,7 +521,7 @@ jobs:
 
       - name: Cache cargo-installed tools
         if: ${{ inputs.cargo_tool_cache_key != '' }}
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/reusable-workflows-cargo-tools
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-tools-${{ inputs.cargo_tool_cache_key }}
