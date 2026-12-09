@@ -105,104 +105,100 @@ describe("callable runtime evidence transport", () => {
     "incompatible",
     "wrong-architecture",
     "corrupt-cache",
-  ])(
-    "acquires the exact profiler revision via the %s path",
-    (scenario) => {
-      const step = steps.find((entry) => entry.name === "Install pinned runtime-profiler");
-      expect(step?.run).toBeDefined();
-      const directory = mkdtempSync(join(tmpdir(), "profiler-acquisition-"));
-      try {
-        const tools = join(directory, "tools");
-        const runner = join(directory, "runner");
-        const binary = join(runner, "runtime-profiler-tools", "bin", "runtime-profiler");
-        const log = join(directory, "calls");
-        const pathOutput = join(directory, "github-path");
-        const revision = "a".repeat(40);
-        mkdirSync(tools);
-        mkdirSync(runner);
-        const stub = (name: string, script: string) => {
-          writeFileSync(join(tools, name), "#!/usr/bin/env bash\nset -euo pipefail\n" + script + "\n", {
-            mode: 0o755,
-          });
-        };
-        const valid = join(directory, "valid-profiler");
-        writeFileSync(valid, "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
-        const cached = scenario === "cached" || scenario === "corrupt-cache";
-        if (cached) {
-          mkdirSync(join(runner, "runtime-profiler-tools", "bin"), { recursive: true });
-          writeFileSync(
-            binary,
-            scenario === "corrupt-cache"
-              ? "#!/usr/bin/env bash\nexit 1\n"
-              : readFileSync(valid, "utf8"),
-            { mode: 0o755 },
-          );
-        }
-        stub(
-          "uname",
-          'if [[ "$SCENARIO" == wrong-architecture ]]; then echo aarch64; else echo x86_64; fi',
+  ])("acquires the exact profiler revision via the %s path", (scenario) => {
+    const step = steps.find((entry) => entry.name === "Install pinned runtime-profiler");
+    expect(step?.run).toBeDefined();
+    const directory = mkdtempSync(join(tmpdir(), "profiler-acquisition-"));
+    try {
+      const tools = join(directory, "tools");
+      const runner = join(directory, "runner");
+      const binary = join(runner, "runtime-profiler-tools", "bin", "runtime-profiler");
+      const log = join(directory, "calls");
+      const pathOutput = join(directory, "github-path");
+      const revision = "a".repeat(40);
+      mkdirSync(tools);
+      mkdirSync(runner);
+      const stub = (name: string, script: string) => {
+        const content = "#!/usr/bin/env bash\nset -euo pipefail\n" + script + "\n";
+        writeFileSync(join(tools, name), content, { mode: 0o755 });
+      };
+      const valid = join(directory, "valid-profiler");
+      writeFileSync(valid, "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+      const cached = scenario === "cached" || scenario === "corrupt-cache";
+      if (cached) {
+        mkdirSync(join(runner, "runtime-profiler-tools", "bin"), { recursive: true });
+        writeFileSync(
+          binary,
+          scenario === "corrupt-cache"
+            ? "#!/usr/bin/env bash\nexit 1\n"
+            : readFileSync(valid, "utf8"),
+          { mode: 0o755 },
         );
-        stub(
-          "curl",
-          [
-            'printf "curl %s\\n" "$*" >> "$CALLS"',
-            '[[ "$SCENARIO" != missing ]] || exit 22',
-            'while [[ "$1" != --output ]]; do shift; done',
-            'if [[ "$SCENARIO" == incompatible ]]; then',
-            '  printf "#!/usr/bin/env bash\\nexit 1\\n" > "$2"',
-            'else',
-            '  cp "$VALID" "$2"',
-            'fi',
-          ].join("\n"),
-        );
-        stub(
-          "cargo",
-          [
-            'printf "cargo %s\\n" "$*" >> "$CALLS"',
-            'while [[ "$1" != --root ]]; do shift; done',
-            'install -D -m 755 "$VALID" "$2/bin/runtime-profiler"',
-          ].join("\n"),
-        );
-        writeFileSync(log, "");
-        const result = spawnSync("bash", ["-c", step?.run ?? ""], {
-          encoding: "utf8",
-          env: {
-            ...process.env,
-            PATH: tools + ":" + process.env.PATH,
-            RUNNER_TEMP: runner,
-            GITHUB_PATH: pathOutput,
-            RUNTIME_PROFILER_REV: revision,
-            PROFILER_CACHE_HIT: cached ? "true" : "false",
-            SCENARIO: scenario,
-            CALLS: log,
-            VALID: valid,
-          },
-        });
-        expect(result.status, result.stderr).toBe(0);
-        const calls = readFileSync(log, "utf8");
-        expect(calls.includes("curl ")).toBe(
-          scenario !== "cached" && scenario !== "wrong-architecture",
-        );
-        if (calls.includes("curl ")) {
-          expect(calls).toContain(
-            "https://github.com/moritzbrantner/runtime-profiler/releases/download/cli-artifacts/runtime-profiler-linux-x86_64-" +
-              revision,
-          );
-        }
-        const builds = ["missing", "incompatible", "wrong-architecture"].includes(scenario);
-        expect(calls.includes("cargo ")).toBe(builds);
-        if (builds) {
-          expect(calls).toContain("--rev " + revision + " --locked");
-        }
-        expect(readFileSync(binary, "utf8")).toBe(readFileSync(valid, "utf8"));
-        expect(readFileSync(pathOutput, "utf8").trim()).toBe(
-          join(runner, "runtime-profiler-tools", "bin"),
-        );
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
       }
-    },
-  );
+      stub(
+        "uname",
+        'if [[ "$SCENARIO" == wrong-architecture ]]; then echo aarch64; else echo x86_64; fi',
+      );
+      stub(
+        "curl",
+        [
+          'printf "curl %s\\n" "$*" >> "$CALLS"',
+          '[[ "$SCENARIO" != missing ]] || exit 22',
+          'while [[ "$1" != --output ]]; do shift; done',
+          'if [[ "$SCENARIO" == incompatible ]]; then',
+          '  printf "#!/usr/bin/env bash\\nexit 1\\n" > "$2"',
+          'else',
+          '  cp "$VALID" "$2"',
+          'fi',
+        ].join("\n"),
+      );
+      stub(
+        "cargo",
+        [
+          'printf "cargo %s\\n" "$*" >> "$CALLS"',
+          'while [[ "$1" != --root ]]; do shift; done',
+          'install -D -m 755 "$VALID" "$2/bin/runtime-profiler"',
+        ].join("\n"),
+      );
+      writeFileSync(log, "");
+      const result = spawnSync("bash", ["-c", step?.run ?? ""], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: tools + ":" + process.env.PATH,
+          RUNNER_TEMP: runner,
+          GITHUB_PATH: pathOutput,
+          RUNTIME_PROFILER_REV: revision,
+          PROFILER_CACHE_HIT: cached ? "true" : "false",
+          SCENARIO: scenario,
+          CALLS: log,
+          VALID: valid,
+        },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const calls = readFileSync(log, "utf8");
+      expect(calls.includes("curl ")).toBe(
+        scenario !== "cached" && scenario !== "wrong-architecture",
+      );
+      if (calls.includes("curl ")) {
+        expect(calls).toContain(
+          "https://github.com/moritzbrantner/runtime-profiler/releases/download/cli-artifacts/runtime-profiler-linux-x86_64-" +
+            revision,
+        );
+      }
+      const builds = ["missing", "incompatible", "wrong-architecture"].includes(scenario);
+      expect(calls.includes("cargo ")).toBe(builds);
+      if (builds) {
+        expect(calls).toContain("--rev " + revision + " --locked");
+      }
+      expect(readFileSync(binary, "utf8")).toBe(readFileSync(valid, "utf8"));
+      expect(readFileSync(pathOutput, "utf8").trim()).toBe(
+        join(runner, "runtime-profiler-tools", "bin"),
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 
   test("all hosted shell steps parse with bash", () => {
     for (const step of steps) {
