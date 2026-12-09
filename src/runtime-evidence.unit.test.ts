@@ -147,9 +147,9 @@ describe("callable runtime evidence transport", () => {
           'while [[ "$1" != --output ]]; do shift; done',
           'if [[ "$SCENARIO" == incompatible ]]; then',
           '  printf "#!/usr/bin/env bash\\nexit 1\\n" > "$2"',
-          'else',
+          "else",
           '  cp "$VALID" "$2"',
-          'fi',
+          "fi",
         ].join("\n"),
       );
       stub(
