@@ -98,7 +98,14 @@ describe("callable runtime evidence transport", () => {
     expect(source).toContain("inputs.artifact_retention_days");
   });
 
-  test.each(["cached", "published", "missing", "incompatible", "wrong-architecture"])(
+  test.each([
+    "cached",
+    "published",
+    "missing",
+    "incompatible",
+    "wrong-architecture",
+    "corrupt-cache",
+  ])(
     "acquires the exact profiler revision via the %s path",
     (scenario) => {
       const step = steps.find((entry) => entry.name === "Install pinned runtime-profiler");
@@ -114,24 +121,38 @@ describe("callable runtime evidence transport", () => {
         mkdirSync(tools);
         mkdirSync(runner);
         const stub = (name: string, script: string) => {
-          writeFileSync(join(tools, name), "#!/usr/bin/env bash\n" + script + "\n", {
+          writeFileSync(join(tools, name), "#!/usr/bin/env bash\nset -euo pipefail\n" + script + "\n", {
             mode: 0o755,
           });
         };
         const valid = join(directory, "valid-profiler");
         writeFileSync(valid, "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
-        if (scenario === "cached") {
+        const cached = scenario === "cached" || scenario === "corrupt-cache";
+        if (cached) {
           mkdirSync(join(runner, "runtime-profiler-tools", "bin"), { recursive: true });
-          writeFileSync(binary, readFileSync(valid), { mode: 0o755 });
+          writeFileSync(
+            binary,
+            scenario === "corrupt-cache"
+              ? "#!/usr/bin/env bash\nexit 1\n"
+              : readFileSync(valid, "utf8"),
+            { mode: 0o755 },
+          );
         }
-        stub("uname", 'if [[ "$SCENARIO" == wrong-architecture ]]; then echo aarch64; else echo x86_64; fi');
+        stub(
+          "uname",
+          'if [[ "$SCENARIO" == wrong-architecture ]]; then echo aarch64; else echo x86_64; fi',
+        );
         stub(
           "curl",
           [
             'printf "curl %s\\n" "$*" >> "$CALLS"',
             '[[ "$SCENARIO" != missing ]] || exit 22',
             'while [[ "$1" != --output ]]; do shift; done',
-            'if [[ "$SCENARIO" == incompatible ]]; then printf "#!/usr/bin/env bash\\nexit 1\\n" > "$2"; else cp "$VALID" "$2"; fi',
+            'if [[ "$SCENARIO" == incompatible ]]; then',
+            '  printf "#!/usr/bin/env bash\\nexit 1\\n" > "$2"',
+            'else',
+            '  cp "$VALID" "$2"',
+            'fi',
           ].join("\n"),
         );
         stub(
@@ -151,7 +172,7 @@ describe("callable runtime evidence transport", () => {
             RUNNER_TEMP: runner,
             GITHUB_PATH: pathOutput,
             RUNTIME_PROFILER_REV: revision,
-            PROFILER_CACHE_HIT: scenario === "cached" ? "true" : "false",
+            PROFILER_CACHE_HIT: cached ? "true" : "false",
             SCENARIO: scenario,
             CALLS: log,
             VALID: valid,
