@@ -30,6 +30,7 @@ output() {
 archive_dir="${SYSTEM_PACKAGES_ARCHIVE_DIR:-${RUNNER_TEMP:-/tmp}/system-packages-archives}"
 update_timeout="${SYSTEM_PACKAGES_UPDATE_TIMEOUT:-120}"
 download_timeout="${SYSTEM_PACKAGES_DOWNLOAD_TIMEOUT:-300}"
+apt_etc="${SYSTEM_PACKAGES_APT_ETC:-/etc/apt}"
 apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o "Dir::Cache::Archives=$archive_dir")
 
 requested_packages() {
@@ -84,14 +85,14 @@ is_provided() {
 }
 
 prefer_public_archive() {
-  local mirrors=/etc/apt/apt-mirrors.txt
-  echo "::warning::apt stalled on the primary mirror; retrying against archive.ubuntu.com"
+  local mirrors="$apt_etc/apt-mirrors.txt"
+  echo "::warning::${1:-apt stalled on the primary mirror}; retrying against archive.ubuntu.com"
   if [[ -f "$mirrors" ]] && grep -q 'azure\.archive\.ubuntu\.com' "$mirrors"; then
     grep -v 'azure\.archive\.ubuntu\.com' "$mirrors" | privileged tee "$mirrors.ci" >/dev/null
     privileged mv "$mirrors.ci" "$mirrors"
   fi
   local sources
-  for sources in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
+  for sources in "$apt_etc/sources.list" "$apt_etc"/sources.list.d/*; do
     [[ -f "$sources" ]] && privileged sed -i 's#http://azure\.archive\.ubuntu\.com/#http://archive.ubuntu.com/#g' "$sources"
   done
   return 0
@@ -107,6 +108,10 @@ with_mirror_fallback() {
   prefer_public_archive
   privileged timeout "$update_timeout" apt-get "${apt_options[@]}" update -qq
   privileged timeout "$limit" "$@"
+}
+
+package_uris() {
+  privileged apt-get "${apt_options[@]}" install --print-uris -qq -y --no-install-recommends "$@"
 }
 
 resolve() {
@@ -132,8 +137,15 @@ resolve() {
   # Created as the runner user so actions/cache can restore into it; apt runs as root.
   mkdir -p "$archive_dir/partial"
   with_mirror_fallback "$update_timeout" apt-get "${apt_options[@]}" update -qq
-  local uris
-  uris="$(privileged apt-get "${apt_options[@]}" install --print-uris -qq -y --no-install-recommends "${missing[@]}" | awk '{print $2}' | sort)"
+  # `apt-get update` exits 0 when a mirror served only part of the index (a failed fetch is a
+  # warning), and the lookup then reports "Unable to locate package"; treat that like a stall.
+  local listing uris
+  if ! listing="$(package_uris "${missing[@]}")"; then
+    prefer_public_archive "apt could not locate every package on the primary mirror"
+    privileged timeout "$update_timeout" apt-get "${apt_options[@]}" update -qq
+    listing="$(package_uris "${missing[@]}")"
+  fi
+  uris="$(awk '{print $2}' <<<"$listing" | sort)"
   printf '%s\n' "$uris" > "$archive_dir.wanted"
   local image="${ImageOS:-$(. /etc/os-release && echo "$ID$VERSION_ID")}"
   local prefix="system-packages-v1-$image-$(uname -m)-$(printf '%s\n' "${missing[@]}" | sha256sum | cut -c1-16)-"
