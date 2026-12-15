@@ -191,7 +191,7 @@ jobs:
 
       - name: Cache Bun
         if: ${{ inputs.cache_bun }}
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles(inputs.bun_cache_dependency_path) }}
@@ -200,7 +200,7 @@ jobs:
 
       - name: Cache npm
         if: ${{ inputs.cache_node }}
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles(inputs.npm_cache_dependency_path) }}
@@ -209,7 +209,7 @@ jobs:
 
       - name: Cache Cargo
         if: ${{ inputs.cache_cargo }}
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry
@@ -230,7 +230,7 @@ jobs:
 
       - name: Cache cargo-installed tools
         if: ${{ inputs.cargo_tool_cache_key != '' }}
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/reusable-workflows-cargo-tools
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-tools-${{ inputs.cargo_tool_cache_key }}
@@ -246,7 +246,7 @@ jobs:
 
       - name: Cache Playwright browser payloads
         if: ${{ inputs.install_playwright && inputs.cache_playwright_browsers }}
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/reusable-workflows-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles(inputs.playwright_cache_dependency_path) }}-${{ inputs.install_playwright_browsers }}
