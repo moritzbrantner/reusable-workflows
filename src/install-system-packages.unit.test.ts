@@ -143,6 +143,42 @@ describe("install-system-packages action", () => {
     );
   });
 
+  it("retries a lookup that cannot locate packages against the public archive", () => {
+    // The primary mirror's index was partial: `update` succeeded, the first lookup fails.
+    stub(
+      "apt-get",
+      `echo "$*" >> "${dir}/apt.log"
+if [[ "$*" == *--print-uris* ]]; then
+  if [[ ! -e "${dir}/looked-up" ]]; then
+    : > "${dir}/looked-up"
+    echo "E: Unable to locate package libudev-dev" >&2
+    exit 100
+  fi
+  echo "'http://archive/libudev-dev.deb' libudev-dev_1_amd64.deb 10 SHA256:00"
+fi`,
+    );
+    const apt = join(dir, "etc-apt");
+    mkdirSync(join(apt, "sources.list.d"), { recursive: true });
+    const sources = join(apt, "sources.list.d", "ubuntu.sources");
+    writeFileSync(sources, "URIs: http://azure.archive.ubuntu.com/ubuntu/\n");
+    const result = run("resolve", {
+      SYSTEM_PACKAGES: "libudev-dev",
+      SYSTEM_PACKAGES_APT_ETC: apt,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("apt could not locate every package on the primary mirror");
+    expect(readFileSync(sources, "utf8")).toBe("URIs: http://archive.ubuntu.com/ubuntu/\n");
+    const calls = result.aptLog.trim().split("\n");
+    expect(
+      calls.map((call) =>
+        call.includes("--print-uris") ? "lookup" : call.includes("update") ? "update" : call,
+      ),
+    ).toEqual(["update", "lookup", "update", "lookup"]);
+    expect(readFileSync(`${result.outputs.archive_dir}.wanted`, "utf8")).toBe(
+      "libudev-dev_1_amd64.deb\n",
+    );
+  });
+
   it.each([
     ["Missing system dependencies (2):\n  libgtk-4-1\n  xvfb\n", "libgtk-4-1"],
     [

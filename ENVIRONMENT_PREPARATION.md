@@ -36,7 +36,9 @@ which intermittently trickles at a few KB/s and pushes jobs into `timeout-minute
 2. restores the resolved `.deb` files from `actions/cache`, keyed by the runner image and the exact
    package URIs, so warm runs download nothing from the Ubuntu pool;
 3. time-boxes `apt-get update` (120 s) and the download (`download_timeout_seconds`, 300 s), and on a
-   stall drops the Azure mirror for `archive.ubuntu.com` before one retry;
+   stall drops the Azure mirror for `archive.ubuntu.com` before one retry; a package lookup that
+   fails after a successful update (a partially served index: "Unable to locate package") takes
+   the same fallback;
 4. skips `man-db` trigger processing, which dominates dpkg time on runners.
 
 ```yaml

@@ -192,7 +192,7 @@ jobs:
       # the same PR; unrelated PRs need a main-branch seed or a published binary.
       - name: Restore exact-revision profiler binary
         id: profiler-cache
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/runtime-profiler-tools/bin/runtime-profiler
           key: runtime-profiler-${{ runner.os }}-${{ runner.arch }}-${{ inputs.profiler_revision }}-${{ steps.rust-toolchain.outputs.digest }}
