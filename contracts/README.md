@@ -21,3 +21,7 @@ This keeps current inputs, secrets, outputs, defaults, and job permissions deriv
 ## Current contract compatibility
 
 `bun run contracts:compat` (CI passes the pull request base) compares the generated contracts at the merge base with the working tree and fails on breaking interface changes. See `CONTEXT.md#compatibility-policy`. Breaking changes go into a new versioned workflow file; `retired-workflows.json` records a migrated-away path as `{ "<path>": { "replacement": "<new path>", "migration": "<caller changes>" } }`.
+
+## Capability classes
+
+`capability-classes.json` classifies every callable workflow (core, specialized, release, delivery, legacy, compatibility), names the preferred generic and coding-tooling adapters, and freezes the input/secret sets of specialized, legacy and compatibility workflows. `src/capability-classes.unit.test.ts` keeps it in sync with the workflow YAML, `README.md` and `CONTEXT.md`.
