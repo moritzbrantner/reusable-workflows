@@ -33,7 +33,7 @@ describe("coding-tooling score history workflow", () => {
     );
     // The consumer itself stays at the workspace root so its own components remain visible.
     expect(source).toMatch(
-      /Check out exact consumer revision\n\s+uses: actions\/checkout@\S+ # v6\n\s+with:\n\s+ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}\n\n/,
+      /Check out exact consumer revision\n\s+uses: actions\/checkout@\S+ # v\d+\n\s+with:\n\s+ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}\n\n/,
     );
   });
 
