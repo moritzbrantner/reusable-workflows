@@ -169,7 +169,7 @@ jobs:
                   print("Pages artifact build skipped: every changed path is outside the site build inputs:", file=summary)
                   for path in changed:
                       print(f"- `{path}`", file=summary)
-          selected.update({"smoke-verified-wasm-cli": wasm_smoke, "smoke-system-packages": smoke, "smoke-fast-validation": smoke, "smoke-build-artifact": smoke, "smoke-build-artifact-reuse": smoke, "smoke-consume-build-artifact": smoke, "smoke-command-validation": smoke, "smoke-command-validation-second": smoke, "smoke-public-contract-validation": smoke, "smoke-repository-pages-build": smoke, "smoke-integration-validation": smoke, "smoke-e2e-validation": smoke, "smoke-storybook-validation": smoke, "smoke-link-validation": smoke, "smoke-performance-validation": smoke, "smoke-stage-validation": smoke, "smoke-validate-repo": smoke, "smoke-release-qualification": smoke, "smoke-artifact-promotion": smoke, "smoke-release-template": smoke, "prebuilt-smoke-build-artifact": prebuilt, "prebuilt-smoke-integration-validation": prebuilt})
+          selected.update({"smoke-verified-wasm-cli": wasm_smoke, "smoke-system-packages": smoke, "smoke-fast-validation": smoke, "smoke-build-artifact": smoke, "smoke-build-artifact-reuse": smoke, "smoke-consume-build-artifact": smoke, "smoke-command-validation": smoke, "smoke-command-validation-second": smoke, "smoke-public-contract-validation": smoke, "smoke-repository-pages-build": smoke, "smoke-integration-validation": smoke, "smoke-e2e-validation": smoke, "smoke-browser-command-validation": smoke, "smoke-storybook-validation": smoke, "smoke-link-validation": smoke, "smoke-performance-validation": smoke, "smoke-stage-validation": smoke, "smoke-validate-repo": smoke, "smoke-release-qualification": smoke, "smoke-artifact-promotion": smoke, "smoke-release-template": smoke, "prebuilt-smoke-build-artifact": prebuilt, "prebuilt-smoke-integration-validation": prebuilt})
           skipped = [job for job, required in selected.items() if not required]
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               for job in ["e2e-validation", "storybook-validation", "link-validation", "performance-validation"]:
@@ -263,13 +263,11 @@ jobs:
           (github.event_name == 'pull_request' && needs.validation-scope.outputs.e2e-validation == 'true')
         )
       }}
-    uses: ./.github/workflows/e2e-validation.yml
+    uses: ./.github/workflows/browser-command-validation.yml
     permissions:
       actions: read
       contents: read
-      packages: read
     with:
-      build_command: "bun run build"
       prebuilt_artifact_run_id: ${{ needs.artifact-build.outputs.producer_run_id }}
       prebuilt_artifact_receipt_name: ${{ needs.artifact-build.outputs.receipt_artifact_name }}
       prebuilt_artifact_name: ${{ needs.artifact-build.outputs.artifact_name }}
@@ -278,9 +276,8 @@ jobs:
       prebuilt_artifact_key: ${{ needs.artifact-build.outputs.artifact_key }}
       prebuilt_identity_digest: ${{ needs.artifact-build.outputs.identity_digest }}
       prebuilt_artifact_destination: dist
-      install_playwright: true
-      install_playwright_browsers: chromium
-      e2e_command: "bunx playwright test"
+      command: "bun run test:e2e:dist"
+      artifact_name: e2e-validation-artifacts
       artifact_paths: |
         playwright-report
         test-results
@@ -295,11 +292,10 @@ jobs:
           (github.event_name == 'pull_request' && needs.validation-scope.outputs.storybook-validation == 'true')
         )
       }}
-    uses: ./.github/workflows/storybook-validation.yml
+    uses: ./.github/workflows/browser-command-validation.yml
     permissions:
       actions: read
       contents: read
-      packages: read
     with:
       prebuilt_artifact_run_id: ${{ needs.artifact-build.outputs.producer_run_id }}
       prebuilt_artifact_receipt_name: ${{ needs.artifact-build.outputs.receipt_artifact_name }}
@@ -309,13 +305,8 @@ jobs:
       prebuilt_artifact_key: ${{ needs.artifact-build.outputs.artifact_key }}
       prebuilt_identity_digest: ${{ needs.artifact-build.outputs.identity_digest }}
       prebuilt_artifact_destination: dist
-      pre_command: ""
-      storybook_build_command: "bun run storybook:build"
-      storybook_test_command: "bun run test:storybook"
-      accessibility_command: "bun run test:a11y:dist"
-      visual_command: "bun run test:visual:dist"
-      install_playwright: true
-      install_playwright_browsers: chromium
+      command: "bun run test:storybook:dist"
+      artifact_name: storybook-validation-artifacts
       artifact_paths: |
         storybook-static
         playwright-report
@@ -331,13 +322,11 @@ jobs:
           (github.event_name == 'pull_request' && needs.validation-scope.outputs.link-validation == 'true')
         )
       }}
-    uses: ./.github/workflows/link-validation.yml
+    uses: ./.github/workflows/browser-command-validation.yml
     permissions:
       actions: read
       contents: read
-      packages: read
     with:
-      build_command: "bun run build"
       prebuilt_artifact_run_id: ${{ needs.artifact-build.outputs.producer_run_id }}
       prebuilt_artifact_receipt_name: ${{ needs.artifact-build.outputs.receipt_artifact_name }}
       prebuilt_artifact_name: ${{ needs.artifact-build.outputs.artifact_name }}
@@ -346,16 +335,8 @@ jobs:
       prebuilt_artifact_key: ${{ needs.artifact-build.outputs.artifact_key }}
       prebuilt_identity_digest: ${{ needs.artifact-build.outputs.identity_digest }}
       prebuilt_artifact_destination: dist
-      start_command: "bun run preview -- --host 127.0.0.1 --port 4173"
-      link_check_url: "http://127.0.0.1:4173"
-      link_check_command: >
-        bunx linkinator@7.6.1 "$LINK_CHECK_URL" --recurse --check-fragments
-        --retry-errors --retry-errors-count 2 --timeout 15000
-        --skip "^mailto:" --skip "^tel:" --skip "^javascript:" --skip "^data:"
-        --skip "^https?://(?!(127\\.0\\.0\\.1|localhost)(:[0-9]+)?(/|$))"
-      artifact_paths: |
-        link-check-results
-        linkinator-report.json
+      playwright_browsers: ""
+      command: "bun run test:links:dist"
 
   performance-validation:
     needs: [validation-scope, coding-tooling-fast, actionlint]
@@ -662,6 +643,21 @@ jobs:
       install_command: ""
       install_playwright: false
       e2e_command: "echo smoke e2e"
+
+  smoke-browser-command-validation:
+    needs: ["validation-scope", "smoke-fast-validation"]
+    if: ${{ needs.validation-scope.outputs.smoke == 'true' }}
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/browser-command-validation.yml
+    with:
+      node_version: ""
+      bun_version: ""
+      install_command: ""
+      playwright_browsers: ""
+      xvfb: true
+      command: 'test -n "$DISPLAY" && echo smoke browser command'
       artifact_paths: ""
 
   smoke-storybook-validation:
@@ -886,6 +882,7 @@ jobs:
         "smoke-repository-pages-build",
         "smoke-integration-validation",
         "smoke-e2e-validation",
+        "smoke-browser-command-validation",
         "smoke-storybook-validation",
         "smoke-link-validation",
         "smoke-performance-validation",
@@ -902,5 +899,5 @@ jobs:
       - uses: moritzbrantner/reusable-workflows/.github/actions/merge-ready@b0f25f241d76af2584dfc9e375084ff5c5cb97da
         with:
           needs: ${{ toJSON(needs) }}
-          required: '["validation-scope", "coding-tooling-fast", "actionlint", "artifact-build", "e2e-validation", "storybook-validation", "link-validation", "performance-validation", "smoke-verified-wasm-cli", "smoke-system-packages", "smoke-fast-validation", "smoke-build-artifact", "smoke-build-artifact-reuse", "smoke-consume-build-artifact", "smoke-command-validation", "smoke-command-validation-second", "smoke-public-contract-validation", "smoke-repository-pages-build", "smoke-integration-validation", "smoke-e2e-validation", "smoke-storybook-validation", "smoke-link-validation", "smoke-performance-validation", "smoke-stage-validation", "smoke-validate-repo", "smoke-release-qualification", "smoke-artifact-promotion", "smoke-release-template", "prebuilt-smoke-build-artifact", "prebuilt-smoke-integration-validation"]'
+          required: '["validation-scope", "coding-tooling-fast", "actionlint", "artifact-build", "e2e-validation", "storybook-validation", "link-validation", "performance-validation", "smoke-verified-wasm-cli", "smoke-system-packages", "smoke-fast-validation", "smoke-build-artifact", "smoke-build-artifact-reuse", "smoke-consume-build-artifact", "smoke-command-validation", "smoke-command-validation-second", "smoke-public-contract-validation", "smoke-repository-pages-build", "smoke-integration-validation", "smoke-e2e-validation", "smoke-browser-command-validation", "smoke-storybook-validation", "smoke-link-validation", "smoke-performance-validation", "smoke-stage-validation", "smoke-validate-repo", "smoke-release-qualification", "smoke-artifact-promotion", "smoke-release-template", "prebuilt-smoke-build-artifact", "prebuilt-smoke-integration-validation"]'
           allow-skipped: ${{ needs.validation-scope.outputs.allow-skipped || '[]' }}

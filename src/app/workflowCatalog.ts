@@ -42,7 +42,7 @@ const workflowDetails = [
       "Use this local workflow as the repository-wide CI entrypoint for pull requests, main-branch pushes, and manual full validation.",
     responsibilities: [
       "Runs Fast Validation and actionlint as the default fail-fast gate.",
-      "Runs e2e, Storybook, link, and performance jobs only after the fast gate passes.",
+      "Runs e2e, Storybook, and link checks through Browser Command Validation and performance validation only after the fast gate passes.",
       "Supports manual dispatch inputs and PR labels for selectively enabling costly validation suites.",
       "Keeps CI concurrency scoped to the workflow and Git ref.",
       "Runs the existing smoke jobs for workflow-contract path changes or explicit dispatch.",
@@ -80,6 +80,21 @@ const workflowDetails = [
       "Keeps package registry access explicit through read-only package permissions and optional auth secrets.",
     ],
     icon: CheckCircle2,
+  },
+  {
+    file: ".github/workflows/browser-command-validation.yml",
+    title: "Browser Command Validation",
+    summary:
+      "Hosted browser runtime around one repository-owned command; the migration target for E2E, Storybook and link validation.",
+    role: "Reusable Workflow",
+    useWhen:
+      "Use this workflow when a repository-owned check needs Playwright browsers, a display, or a verified prebuilt artifact.",
+    responsibilities: [
+      "Installs Bun/Node, dependencies, Playwright browsers and their system packages, and optionally Xvfb.",
+      "Restores a verified build-artifact.yml artifact when prebuilt coordinates are supplied.",
+      "Runs one repository command that decides what is checked, then uploads caller-named evidence.",
+    ],
+    icon: TestTube2,
   },
   {
     file: ".github/workflows/integration-validation.yml",
@@ -430,24 +445,6 @@ const workflowGraphEdges = [
     id: "validate-fast",
     source: "validate",
     target: "fast-validation",
-    label: "uses",
-  },
-  {
-    id: "validate-e2e",
-    source: "validate",
-    target: "e2e-validation",
-    label: "uses",
-  },
-  {
-    id: "validate-storybook",
-    source: "validate",
-    target: "storybook-validation",
-    label: "uses",
-  },
-  {
-    id: "validate-link",
-    source: "validate",
-    target: "link-validation",
     label: "uses",
   },
   {

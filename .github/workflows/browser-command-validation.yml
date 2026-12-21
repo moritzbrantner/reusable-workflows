@@ -1,0 +1,245 @@
+name: Browser Command Validation
+
+on:
+  workflow_call:
+    inputs:
+      working_directory:
+        description: Repository-relative directory in which installation and the validation command run.
+        required: false
+        type: string
+        default: "."
+      bun_version:
+        description: Bun version to install. Empty disables Bun setup.
+        required: false
+        type: string
+        default: "latest"
+      node_version:
+        description: Node.js version to install. Empty disables Node setup.
+        required: false
+        type: string
+        default: "lts/*"
+      install_command:
+        description: Repository-owned dependency installation command. Empty skips installation.
+        required: false
+        type: string
+        default: "bun install --frozen-lockfile"
+      playwright_browsers:
+        description: Space-separated Playwright browsers to provision with their Linux dependencies. Empty provisions no browser.
+        required: false
+        type: string
+        default: "chromium"
+      xvfb:
+        description: Run the command under xvfb-run for headed browsers or desktop shells.
+        required: false
+        type: boolean
+        default: false
+      command:
+        description: Repository-owned validation command. It owns what is checked (E2E, Storybook, accessibility, visual, links).
+        required: true
+        type: string
+      prebuilt_artifact_run_id:
+        description: Producer run of a build-artifact.yml artifact to verify and restore before the command. All prebuilt coordinates are supplied together or not at all.
+        required: false
+        type: string
+        default: ""
+      prebuilt_artifact_receipt_name:
+        required: false
+        type: string
+        default: ""
+      prebuilt_artifact_name:
+        required: false
+        type: string
+        default: ""
+      prebuilt_artifact_digest:
+        required: false
+        type: string
+        default: ""
+      prebuilt_source_sha:
+        description: Exact source revision of the prebuilt artifact; also the revision checked out.
+        required: false
+        type: string
+        default: ""
+      prebuilt_artifact_key:
+        required: false
+        type: string
+        default: ""
+      prebuilt_identity_digest:
+        required: false
+        type: string
+        default: ""
+      prebuilt_artifact_destination:
+        required: false
+        type: string
+        default: ""
+      artifact_name:
+        description: Name of the uploaded evidence artifact.
+        required: false
+        type: string
+        default: "browser-command-validation"
+      artifact_paths:
+        description: Newline-separated repository-relative evidence paths. Empty uploads nothing.
+        required: false
+        type: string
+        default: ""
+      upload_artifacts_on:
+        description: "When to upload artifact_paths: failure, always, or never."
+        required: false
+        type: string
+        default: "failure"
+      artifact_retention_days:
+        required: false
+        type: number
+        default: 7
+      timeout_minutes:
+        description: Maximum job runtime.
+        required: false
+        type: number
+        default: 30
+    outputs:
+      artifact_name:
+        description: Evidence artifact name, or empty when nothing was uploaded.
+        value: ${{ jobs.browser-command-validation.outputs.artifact_name }}
+
+jobs:
+  browser-command-validation:
+    name: Browser Command Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout_minutes }}
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      artifact_name: ${{ steps.upload.outcome == 'success' && inputs.artifact_name || '' }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working_directory }}
+    steps:
+      - name: Check out consumer repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.prebuilt_source_sha != '' && inputs.prebuilt_source_sha || github.sha }}
+
+      - name: Validate inputs
+        working-directory: .
+        env:
+          UPLOAD_ON: ${{ inputs.upload_artifacts_on }}
+          RUN_ID: ${{ inputs.prebuilt_artifact_run_id }}
+          RECEIPT_NAME: ${{ inputs.prebuilt_artifact_receipt_name }}
+          ARTIFACT_NAME: ${{ inputs.prebuilt_artifact_name }}
+          ARTIFACT_DIGEST: ${{ inputs.prebuilt_artifact_digest }}
+          SOURCE_SHA: ${{ inputs.prebuilt_source_sha }}
+          ARTIFACT_KEY: ${{ inputs.prebuilt_artifact_key }}
+          IDENTITY_DIGEST: ${{ inputs.prebuilt_identity_digest }}
+          DESTINATION: ${{ inputs.prebuilt_artifact_destination }}
+        run: |
+          set -euo pipefail
+          case "$UPLOAD_ON" in
+            failure | always | never) ;;
+            *)
+              echo "::error::upload_artifacts_on must be one of: failure, always, never." >&2
+              exit 1
+              ;;
+          esac
+          values=("$RUN_ID" "$RECEIPT_NAME" "$ARTIFACT_NAME" "$ARTIFACT_DIGEST" "$SOURCE_SHA" "$ARTIFACT_KEY" "$IDENTITY_DIGEST" "$DESTINATION")
+          populated=0
+          for value in "${values[@]}"; do
+            if [[ -n "$value" ]]; then
+              populated=$((populated + 1))
+            fi
+          done
+          if [[ "$populated" -ne 0 && "$populated" -ne "${#values[@]}" ]]; then
+            echo "::error::Prebuilt artifact coordinates must be supplied all-or-none." >&2
+            exit 2
+          fi
+
+      - name: Set up Bun
+        if: ${{ inputs.bun_version != '' }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ inputs.bun_version }}
+
+      - name: Set up Node.js
+        if: ${{ inputs.node_version != '' }}
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ inputs.node_version }}
+
+      - name: Install dependencies
+        if: ${{ inputs.install_command != '' }}
+        run: ${{ inputs.install_command }}
+
+      - name: Select Playwright CLI
+        id: playwright
+        if: ${{ inputs.playwright_browsers != '' }}
+        working-directory: .
+        env:
+          BUN_VERSION: ${{ inputs.bun_version }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$BUN_VERSION" ]]; then
+            echo "cli=bunx playwright" >> "$GITHUB_OUTPUT"
+          else
+            echo "cli=npx --no-install playwright" >> "$GITHUB_OUTPUT"
+          fi
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/reusable-workflows-playwright" >> "$GITHUB_ENV"
+
+      - name: Install system packages
+        if: ${{ inputs.playwright_browsers != '' || inputs.xvfb }}
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@f0fbe4da3821e14ddb0048769b169ba07365910d # main
+        with:
+          packages: ${{ inputs.xvfb && 'xvfb' || '' }}
+          playwright_browsers: ${{ inputs.playwright_browsers != '' && inputs.playwright_browsers || 'none' }}
+          playwright_cli: ${{ steps.playwright.outputs.cli || 'bunx playwright' }}
+          working_directory: ${{ inputs.working_directory }}
+
+      - name: Cache Playwright browser payloads
+        if: ${{ inputs.playwright_browsers != '' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/reusable-workflows-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('**/bun.lock', '**/package-lock.json', '**/pnpm-lock.yaml', '**/yarn.lock') }}-${{ inputs.playwright_browsers }}
+
+      - name: Install Playwright browsers
+        if: ${{ inputs.playwright_browsers != '' }}
+        env:
+          PLAYWRIGHT_CLI: ${{ steps.playwright.outputs.cli }}
+          PLAYWRIGHT_BROWSERS: ${{ inputs.playwright_browsers }}
+        run: |
+          set -euo pipefail
+          read -r -a browsers <<< "$PLAYWRIGHT_BROWSERS"
+          $PLAYWRIGHT_CLI install "${browsers[@]}"
+
+      - name: Consume verified prebuilt artifact
+        if: ${{ inputs.prebuilt_artifact_run_id != '' }}
+        uses: moritzbrantner/reusable-workflows/.github/actions/consume-build-artifact@f0fbe4da3821e14ddb0048769b169ba07365910d # main
+        with:
+          producer_run_id: ${{ inputs.prebuilt_artifact_run_id }}
+          receipt_artifact_name: ${{ inputs.prebuilt_artifact_receipt_name }}
+          artifact_name: ${{ inputs.prebuilt_artifact_name }}
+          artifact_digest: ${{ inputs.prebuilt_artifact_digest }}
+          source_sha: ${{ inputs.prebuilt_source_sha }}
+          artifact_key: ${{ inputs.prebuilt_artifact_key }}
+          identity_digest: ${{ inputs.prebuilt_identity_digest }}
+          destination_path: ${{ inputs.prebuilt_artifact_destination }}
+          github_token: ${{ github.token }}
+
+      - name: Run repository validation
+        if: ${{ !inputs.xvfb }}
+        run: ${{ inputs.command }}
+
+      - name: Run repository validation under Xvfb
+        if: ${{ inputs.xvfb }}
+        env:
+          VALIDATION_COMMAND: ${{ inputs.command }}
+        run: xvfb-run -a bash -c "$VALIDATION_COMMAND"
+
+      - name: Upload evidence
+        id: upload
+        if: ${{ !cancelled() && inputs.artifact_paths != '' && (inputs.upload_artifacts_on == 'always' || (failure() && inputs.upload_artifacts_on == 'failure')) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: ${{ inputs.artifact_paths }}
+          if-no-files-found: ignore
+          retention-days: ${{ inputs.artifact_retention_days }}
