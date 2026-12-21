@@ -79,7 +79,7 @@ Machine-readable metadata derived from current workflow YAML; interface metadata
 5. `coding-tooling-score-history.yml` may persist descriptive score evidence but must not add score thresholds or release policy.
 6. `public-contract-validation.yml` standardizes transport/location, not evidence meaning.
 7. `environment-v1-canary.yml` owns only the hosted setup smoke and must use the standard environment-v1 setup seam.
-8. `fast-validation.yml` remains a stable Node/Bun convenience adapter, not the generic abstraction.
+8. `fast-validation.yml` remains a stable Node/Bun convenience adapter for existing callers (compatibility class), not the generic abstraction; new callers use `command-validation.yml`.
 9. `build-artifact.yml` may build and preserve one exact-source ordinary-CI artifact, but it must not acquire validation semantics, release qualification, promotion, publication, or deployment policy. Reuse consumers must verify the preserved identity instead of silently rebuilding.
 10. `runtime-profiler` or repository tooling owns performance meaning; GitHub workflows transport evidence.
 11. Publication and release workflows are terminal optional operations, not development prerequisites.
@@ -102,7 +102,8 @@ Machine-readable metadata derived from current workflow YAML; interface metadata
 - `environment-v1-canary.yml`
 - `build-artifact.yml`
 - `runtime-evidence.yml`
-- `fast-validation.yml`
+
+`command-validation.yml` is the single preferred generic adapter; `coding-tooling-validation.yml` is the preferred adapter for `coding-tooling` consumers.
 
 ### Specialized / transitional validation
 
@@ -149,6 +150,9 @@ The chain deliberately stops short of silently releasing to public users. Androi
 ### Compatibility only
 
 - `validate-repo.yml`
+- `fast-validation.yml`
+
+`contracts/capability-classes.json` records these classes. Specialized, legacy and compatibility workflows have frozen input and secret sets; growing one requires a deliberate edit there.
 
 Repository-local `validate.yml` (including its conditional smoke jobs) and `deploy-docs-pages.yml` validate this repository itself and are not reusable capability APIs.
 

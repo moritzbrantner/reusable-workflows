@@ -113,7 +113,7 @@ export function AdoptionPage() {
               Current validation semantics belong in repository commands and{" "}
               <code>coding-tooling</code>. GitHub-hosted validation should call one deterministic
               repository command through
-              <code>fast-validation.yml</code>, or delegate a declared tier through
+              <code>command-validation.yml</code>, or delegate a declared tier through
               <code>coding-tooling-validation.yml</code> when that private tooling is available.
             </p>
             <p>

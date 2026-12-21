@@ -256,7 +256,7 @@ export function HomePage() {
               <p>
                 Private consumers that can access <code>coding-tooling</code> should prefer the
                 semantic adapter. Generic or public consumers can pass one repository-owned command
-                through <code>fast-validation.yml</code>.
+                through <code>command-validation.yml</code>.
               </p>
               <p>
                 Existing v1.3 consumers can keep using the compatibility adoption tool above; it is

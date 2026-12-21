@@ -69,10 +69,11 @@ const workflowDetails = [
   {
     file: ".github/workflows/fast-validation.yml",
     title: "Fast Validation",
-    summary: "Thin generic adapter for one repository-owned validation command.",
+    summary:
+      "Compatibility Node/Bun adapter for one repository-owned validation command; new callers use `command-validation.yml`.",
     role: "Reusable Workflow",
     useWhen:
-      "Use this workflow when a generic consumer needs GitHub to run an existing repository-owned command.",
+      "Keep this workflow only for existing callers. New generic consumers use `command-validation.yml`, the single preferred generic adapter.",
     responsibilities: [
       "Installs the requested Bun and Node runtimes before running one caller-provided command.",
       "Leaves capability composition and tier/depth semantics in repository tooling.",
@@ -279,7 +280,7 @@ const workflowGraphNodes = [
   {
     id: "fast-validation",
     label: "Fast Validation",
-    description: "Thin generic adapter for one repository-owned validation command.",
+    description: "Compatibility Node/Bun adapter; new callers use command-validation.yml.",
     group: "Reusable Workflow",
     x: 320,
     y: 0,
