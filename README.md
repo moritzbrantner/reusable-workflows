@@ -59,6 +59,7 @@ source development -> local validation -> done
 ### Default validation
 
 - `command-validation.yml` — runtime-neutral adapter that checks out the repository, optionally runs one repository-owned setup command, then runs one repository-owned validation command. It emits no reusable validation receipt.
+- `browser-command-validation.yml` — hosted browser runtime around one repository-owned command. It provides only GitHub-side mechanics: Bun/Node setup, dependency installation, Playwright browsers with their Linux packages (through `install-system-packages`) and a cached browser payload, optional Xvfb, optional verified restore of a `build-artifact.yml` artifact, and evidence upload. What gets checked (E2E, Storybook interaction, accessibility, visual, links) is the repository command's business, so the workflow has no per-test-kind inputs.
 - `coding-tooling-validation.yml` — invokes `coding-tooling` directly for a declared operation/tier. Failed runs may upload reports or repository evidence for diagnosis, but those artifacts are never used to skip or validate a later run.
 - `coding-tooling-score-history.yml` — persists descriptive score evidence while keeping score semantics in `coding-tooling`.
 - `public-contract-validation.yml` — thin wrapper for canonical public-contract evidence transport.
@@ -85,6 +86,16 @@ For repositories where Pages is an important application surface, `validate.yml`
 - `performance-validation.yml`
 
 These remain callable for existing consumers. Prefer repository or `coding-tooling` semantics through the core adapters for new architecture.
+
+Browser-backed checks migrate to `browser-command-validation.yml` by moving the semantic command slots into one repository script:
+
+| Specialized workflow       | Its semantic inputs                                                                                  | Becomes                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `e2e-validation.yml`       | `build_command`, `pre_command`, `e2e_command`, `post_command`, `install_playwright*`, `install_xvfb` | `command: bun run test:e2e`, `playwright_browsers`, `xvfb`        |
+| `storybook-validation.yml` | `storybook_build_command`, `storybook_test_command`, `accessibility_command`, `visual_command`       | one script that builds Storybook and runs those checks in order   |
+| `link-validation.yml`      | `start_command`, `link_check_url`, `link_check_command`                                              | one script that crawls the built site (`playwright_browsers: ""`) |
+
+Prebuilt artifact coordinates keep their names, so jobs that consume a `build-artifact.yml` output move over unchanged. This repository's own `validate.yml` runs its E2E, Storybook and link checks this way (`test:e2e:dist`, `test:storybook:dist`, `test:links:dist`).
 
 ### Release qualification and promotion
 

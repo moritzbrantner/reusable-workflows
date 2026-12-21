@@ -39,11 +39,9 @@ describe("workflow catalog", () => {
       expect.arrayContaining([
         ".github/workflows/build-artifact.yml",
         ".github/workflows/coding-tooling-score-history.yml",
+        ".github/workflows/browser-command-validation.yml",
         ".github/workflows/coding-tooling-validation.yml",
-        ".github/workflows/e2e-validation.yml",
-        ".github/workflows/link-validation.yml",
         ".github/workflows/performance-validation.yml",
-        ".github/workflows/storybook-validation.yml",
       ]),
     );
     expect(validateWorkflow?.dependencies).toContain(".github/workflows/fast-validation.yml");

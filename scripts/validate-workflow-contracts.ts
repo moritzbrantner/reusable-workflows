@@ -35,6 +35,7 @@ const artifactPromotionWorkflowPath = ".github/workflows/artifact-promotion.yml"
 const codingToolingWorkflowPath = ".github/workflows/coding-tooling-validation.yml";
 const buildArtifactWorkflowPath = ".github/workflows/build-artifact.yml";
 const commandValidationWorkflowPath = ".github/workflows/command-validation.yml";
+const browserCommandValidationWorkflowPath = ".github/workflows/browser-command-validation.yml";
 const deliverQualifiedExpoStoresWorkflowPath =
   ".github/workflows/deliver-qualified-expo-stores.yml";
 const deployQualifiedPagesWorkflowPath = ".github/workflows/deploy-qualified-pages.yml";
@@ -422,6 +423,18 @@ export function validateWorkflowContractsState(state: ValidationState): string[]
     if (JSON.stringify(commandInputs) !== JSON.stringify(expectedCommandInputs)) {
       errors.push(
         "command-validation.yml must stay runtime-neutral: setup command, validation command, timeout, and working directory only",
+      );
+    }
+  }
+
+  const browserCommandInputs = Object.keys(
+    manifest.workflows[browserCommandValidationWorkflowPath]?.inputs ?? {},
+  );
+  const testKindInput = /(e2e|storybook|accessibility|visual|link|integration|migration)/;
+  for (const input of browserCommandInputs) {
+    if (testKindInput.test(input)) {
+      errors.push(
+        `browser-command-validation.yml must not grow test-kind input ${input}; put that check in the repository command`,
       );
     }
   }

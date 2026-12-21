@@ -312,6 +312,38 @@ jobs:
     );
   });
 
+  test("keeps test-kind semantics out of the browser command adapter", () => {
+    const browserWorkflow = `
+on:
+  workflow_call:
+    inputs:
+      command:
+        type: string
+      playwright_browsers:
+        type: string
+      accessibility_command:
+        type: string
+jobs:
+  browser-command-validation:
+    permissions:
+      contents: read
+    steps:
+      - run: echo validate
+`;
+    const errors = validateWorkflowContractsState({
+      docs: {},
+      compatibilitySnapshot,
+      workflowSources: {
+        ".github/workflows/fast-validation.yml": fastWorkflow,
+        ".github/workflows/browser-command-validation.yml": browserWorkflow,
+      },
+    });
+
+    expect(errors).toEqual([
+      "browser-command-validation.yml must not grow test-kind input accessibility_command; put that check in the repository command",
+    ]);
+  });
+
   test("keeps artifact promotion reference-only and provenance-verified", () => {
     const promotionWorkflow = `
 on:

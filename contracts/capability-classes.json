@@ -6,6 +6,7 @@
   "classes": {
     "core": [
       ".github/workflows/command-validation.yml",
+      ".github/workflows/browser-command-validation.yml",
       ".github/workflows/coding-tooling-validation.yml",
       ".github/workflows/coding-tooling-score-history.yml",
       ".github/workflows/public-contract-validation.yml",

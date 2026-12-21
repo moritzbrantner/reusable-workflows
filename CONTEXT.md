@@ -28,6 +28,9 @@ Caller-owned policy for when validation, qualification, promotion, or delivery r
 **Command Validation Adapter**  
 `command-validation.yml`, the runtime-neutral hosted adapter around one optional repository-owned setup command and one repository-owned validation command. It deliberately does not create reusable validation evidence.
 
+**Browser Command Adapter**  
+`browser-command-validation.yml`, the hosted browser runtime (Bun/Node, Playwright browsers and their system packages, optional Xvfb, optional verified prebuilt-artifact restore, evidence upload) around one repository-owned command. It carries no test-kind inputs; E2E, Storybook, accessibility, visual and link semantics live in the repository command.
+
 **Coding Tooling Adapter**  
 `coding-tooling-validation.yml`, the hosted adapter that delegates operation/tier/report semantics to `coding-tooling`. Failure artifacts are diagnostic only and cannot make a later revision green.
 
@@ -74,7 +77,7 @@ Machine-readable metadata derived from current workflow YAML; interface metadata
 
 1. Workflow YAML owns the current hosted interface.
 2. Consumer repositories and `coding-tooling` own semantic validation; caller workflows own lifecycle timing.
-3. `command-validation.yml` stays runtime-neutral and must not grow framework/test-kind inputs.
+3. `command-validation.yml` stays runtime-neutral and must not grow framework/test-kind inputs. `browser-command-validation.yml` may own hosted browser/display mechanics but, likewise, must not grow test-kind inputs.
 4. `coding-tooling-validation.yml` reproduces a repository-owned `coding-tooling` operation/tier on GitHub; GitHub is never a prerequisite for the local path.
 5. `coding-tooling-score-history.yml` may persist descriptive score evidence but must not add score thresholds or release policy.
 6. `public-contract-validation.yml` standardizes transport/location, not evidence meaning.
@@ -96,6 +99,7 @@ Machine-readable metadata derived from current workflow YAML; interface metadata
 ### Preferred core validation
 
 - `command-validation.yml`
+- `browser-command-validation.yml`
 - `coding-tooling-validation.yml`
 - `coding-tooling-score-history.yml`
 - `public-contract-validation.yml`
@@ -103,7 +107,7 @@ Machine-readable metadata derived from current workflow YAML; interface metadata
 - `build-artifact.yml`
 - `runtime-evidence.yml`
 
-`command-validation.yml` is the single preferred generic adapter; `coding-tooling-validation.yml` is the preferred adapter for `coding-tooling` consumers.
+`command-validation.yml` is the single preferred generic adapter; `coding-tooling-validation.yml` is the preferred adapter for `coding-tooling` consumers. `browser-command-validation.yml` is the preferred hosted runtime when a repository command needs browsers or a display, and the migration target for `e2e-validation.yml`, `storybook-validation.yml` and `link-validation.yml`.
 
 ### Specialized / transitional validation
 
