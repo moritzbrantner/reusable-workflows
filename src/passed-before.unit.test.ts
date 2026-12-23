@@ -55,7 +55,9 @@ function api(artifacts: Artifact[] | "fails") {
 
 function git(...args: string[]) {
   const result = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
-  if (result.status !== 0) throw new Error(result.stderr);
+  if (result.status !== 0) {
+    throw new Error(result.stderr);
+  }
 }
 
 function commit(files: Record<string, string>) {
