@@ -174,5 +174,8 @@ Consumers pin tested immutable revisions, rather than using the moving `main` br
 
 `scripts/check-contract-compatibility.ts` enforces the static part of this policy in CI: it compares every callable workflow's generated contract against the published revision the change branched from and rejects removed/renamed workflow paths, inputs, secrets and outputs, new required inputs or secrets, and changed input types, defaults or requiredness. Optional additions pass. A breaking interface ships as a new versioned file (for example `name-v2.yml`) beside the old one; an old path is removed only after migration, recorded with its replacement and migration guidance in `contracts/retired-workflows.json`. The check proves interface shape only — behavioral changes still need explicit review.
 
+**Passed before**  
+`.github/actions/passed-before` lets one job skip its expensive steps when the exact content it reads has already passed in the same repository. The key is a hash of the listed paths' blobs, the check's name, the runner platform and caller-supplied text; a pass is a small artifact named after the key that expires after `retention_days`. It is on trial since 2026-12-23 with `asset-tooling` as first consumer (README, "Validation reuse").
+
 **Final merge check**  
 `.github/actions/merge-ready` is a composite action evaluated inside one caller-owned `merge-ready` job. The caller owns required job IDs and explicit scope-based skip exceptions. It consumes same-run `needs` results without fetching unrelated checks or introducing a nested workflow check name.

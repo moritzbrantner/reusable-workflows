@@ -1,0 +1,101 @@
+name: Passed Before
+description: >-
+  Skip a check when the exact content it reads has already passed in this repository. `mode: check`
+  hashes the listed paths and reports whether a marker for that hash exists; `mode: record` stores
+  the marker after the check passed for real. The job needs `actions: read` and a checkout.
+
+inputs:
+  mode:
+    description: '"check" before the expensive steps, "record" after them.'
+    required: false
+    default: check
+  check:
+    description: Stable name of the check, unique per matrix leg (mode check).
+    required: false
+    default: ""
+  paths:
+    description: >-
+      Git pathspecs of every file the check reads, one per line; `:(exclude)` lines narrow them. Each
+      line must match a tracked file. "." is the whole repository (mode check).
+    required: false
+    default: ""
+  extra:
+    description: >-
+      Text mixed into the key for inputs that are not files in the repository: a digest the caller
+      computed, tool versions, the command line (mode check).
+    required: false
+    default: ""
+  enabled:
+    description: >-
+      "false" makes the check run whatever passed before, for scheduled and requested full runs. A
+      re-run of a workflow always runs the check (mode check).
+    required: false
+    default: "true"
+  key:
+    description: The key output of the check step (mode record).
+    required: false
+    default: ""
+  retention_days:
+    description: Days a pass stays valid. After that the check runs again even on unchanged inputs (mode record).
+    required: false
+    default: "7"
+  working_directory:
+    description: Directory inside the checkout that the paths are relative to.
+    required: false
+    default: "."
+  token:
+    description: Token that may list the repository's artifacts.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  key:
+    description: Name of the marker for this check and these inputs.
+    value: ${{ steps.check.outputs.key }}
+  hit:
+    description: '"true" when the same inputs already passed and the check may be skipped.'
+    value: ${{ steps.check.outputs.hit }}
+  run_url:
+    description: The run that passed, when hit is "true".
+    value: ${{ steps.check.outputs.run_url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Reject an unknown mode
+      if: ${{ inputs.mode != 'check' && inputs.mode != 'record' }}
+      shell: bash
+      env:
+        PASSED_MODE: ${{ inputs.mode }}
+      run: bash "$GITHUB_ACTION_PATH/passed-before.sh" "$PASSED_MODE"
+
+    - name: Look for an earlier pass on the same inputs
+      id: check
+      if: ${{ inputs.mode == 'check' }}
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      env:
+        PASSED_CHECK: ${{ inputs.check }}
+        PASSED_PATHS: ${{ inputs.paths }}
+        PASSED_EXTRA: ${{ inputs.extra }}
+        PASSED_ENABLED: ${{ inputs.enabled }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/passed-before.sh" check
+
+    - name: Prepare the marker
+      id: record
+      if: ${{ inputs.mode == 'record' }}
+      shell: bash
+      env:
+        PASSED_KEY: ${{ inputs.key }}
+      run: bash "$GITHUB_ACTION_PATH/passed-before.sh" record
+
+    - name: Store the marker
+      if: ${{ inputs.mode == 'record' && steps.record.outputs.record == 'true' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: ${{ inputs.key }}
+        path: ${{ steps.record.outputs.path }}
+        retention-days: ${{ inputs.retention_days }}
+        if-no-files-found: error
+        overwrite: true

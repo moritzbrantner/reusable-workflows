@@ -69,7 +69,40 @@ source development -> local validation -> done
 
 ### Validation reuse
 
-Ordinary validation results are not reused across revisions. The former validation-impact and validation-evidence workflows were removed because they added routing and trust state without external consumers. Run the repository-owned validation command for the revision being checked.
+The reusable validation workflows run the repository-owned validation command for the revision being checked and do not reuse results. The former validation-impact and validation-evidence workflows were removed because they added routing and trust state without external consumers.
+
+`.github/actions/passed-before` is the one exception, on trial since 2026-12-23 at the owner's request, with `asset-tooling` as its first consumer. Measured over a week in 18 repositories, about a third of all CI minutes went to runs after a merge, most of them on files the pull request had just tested. The action lets one job skip its expensive steps when the exact content it reads has already passed:
+
+```yaml
+permissions:
+  actions: read
+  contents: read
+steps:
+  - uses: actions/checkout@<sha>
+  - id: passed
+    uses: moritzbrantner/reusable-workflows/.github/actions/passed-before@<commit-sha>
+    with:
+      check: unit-tests-${{ matrix.os }}
+      paths: |
+        .
+        :(exclude)docs
+      extra: ${{ matrix.shard }}
+      enabled: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  - if: steps.passed.outputs.hit != 'true'
+    run: bun test
+  - if: steps.passed.outputs.hit != 'true'
+    uses: moritzbrantner/reusable-workflows/.github/actions/passed-before@<commit-sha>
+    with:
+      mode: record
+      key: ${{ steps.passed.outputs.key }}
+```
+
+- **The key is content, not a commit.** It hashes the blobs of the listed paths as git has them (`git ls-files -s`, so LFS pointers and submodule commits count), the check's name, the runner's OS, architecture and image, and `extra`. A pull request's merge result and the merge commit share a key when the files are the same; so does a later push that leaves the listed paths alone.
+- **The job still runs and reports its own result**, so required check names stay as they are. Only the steps the caller guards are skipped, and the job's summary links the run that passed.
+- **A pass is a small artifact** named after the key, kept for `retention_days` (7 by default). A skipped job does not renew it, so every check runs for real at least that often.
+- **Nothing is skipped** on a re-run of a workflow, with `enabled: false` (use it for scheduled and manually requested full runs), when the artifacts cannot be listed, or when the only marker comes from a fork.
+- **The caller owns the list of inputs.** A path that matches no tracked file fails the step, because a misspelt path would freeze the key. Anything the check reads that is not in the repository (an unpinned tool, a service) belongs in `extra` or is covered only by the retention limit and the full runs. If the list is incomplete the check stays green when it should not; when unsure, list `.`.
+- **Trust.** A marker is accepted from any workflow run of the repository's own branches. Someone who can push a branch can therefore store a marker, which is the same trust as editing the workflow on that branch.
 
 ### Canonical profile composition
 
