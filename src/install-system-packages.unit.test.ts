@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const script = resolve(
@@ -170,9 +171,12 @@ fi`,
     expect(readFileSync(sources, "utf8")).toBe("URIs: http://archive.ubuntu.com/ubuntu/\n");
     const calls = result.aptLog.trim().split("\n");
     expect(
-      calls.map((call) =>
-        call.includes("--print-uris") ? "lookup" : call.includes("update") ? "update" : call,
-      ),
+      calls.map((call) => {
+        if (call.includes("--print-uris")) {
+          return "lookup";
+        }
+        return call.includes("update") ? "update" : call;
+      }),
     ).toEqual(["update", "lookup", "update", "lookup"]);
     expect(readFileSync(`${result.outputs.archive_dir}.wanted`, "utf8")).toBe(
       "libudev-dev_1_amd64.deb\n",

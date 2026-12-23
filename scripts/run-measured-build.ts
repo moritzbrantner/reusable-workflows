@@ -1,8 +1,8 @@
 /* eslint-disable no-console */
 
+import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
-import { spawnSync } from "node:child_process";
 
 mkdirSync("performance-results", { recursive: true });
 

@@ -17,34 +17,43 @@ const order = [];
 
 function visit(node) {
   assert.ok(Object.hasOwn(graph, node), `Unknown capability: ${node}`);
-  if (visited.has(node)) return;
+  if (visited.has(node)) {
+    return;
+  }
   assert.ok(!visiting.has(node), `Cyclic dependency: ${node}`);
   visiting.add(node);
-  for (const dependency of [...graph[node]].sort()) visit(dependency);
+  for (const dependency of [...graph[node]].sort()) {
+    visit(dependency);
+  }
   visiting.delete(node);
   visited.add(node);
   order.push(node);
 }
 
-for (const requested of [...fixture.requested].sort()) visit(requested);
+for (const requested of [...fixture.requested].sort()) {
+  visit(requested);
+}
 assert.deepEqual(order, fixture.expectedOrder);
 
 const osRelease = readFileSync("/etc/os-release", "utf8");
 const osId = /^ID="?([^"\n]+)"?$/m.exec(osRelease)?.[1] ?? "unknown";
 const expectedOs = process.argv[3];
-if (expectedOs)
+if (expectedOs) {
   assert.equal(osId, expectedOs, "The observed guest operating system must match the candidate");
+}
 const expectedNodeMajor = process.argv[4];
-if (expectedNodeMajor)
+if (expectedNodeMajor) {
   assert.equal(
     Number.parseInt(process.versions.node, 10),
     Number.parseInt(expectedNodeMajor, 10),
     "Unexpected Node.js major version",
   );
+}
 
 const digest = createHash("sha256");
-for (let iteration = 0; iteration < 2048; iteration += 1)
+for (let iteration = 0; iteration < 2048; iteration += 1) {
   digest.update(`${iteration}:${order.join(",")}\n`);
+}
 
 const result = {
   schemaVersion: 1,

@@ -7,12 +7,25 @@ import { fileURLToPath } from "node:url";
 export function selectTests(changedFiles, dependencies) {
   const affected = new Set();
   for (const changed of changedFiles) {
-    if (!/^src\/[a-z0-9-]+\.ts$/.test(changed)) return { mode: "full-required", tests: [] };
+    if (!/^src\/[a-z0-9-]+\.ts$/.test(changed)) {
+      return { mode: "full-required", tests: [] };
+    }
     const tests = dependencies[changed];
-    if (!Array.isArray(tests) || tests.length === 0) return { mode: "full-required", tests: [] };
-    for (const test of tests) affected.add(test);
+    if (!Array.isArray(tests) || tests.length === 0) {
+      return { mode: "full-required", tests: [] };
+    }
+    for (const test of tests) {
+      affected.add(test);
+    }
   }
-  return { mode: "affected", tests: [...affected].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
+  return { mode: "affected", tests: [...affected].sort(compareText) };
+}
+
+function compareText(left, right) {
+  if (left === right) {
+    return 0;
+  }
+  return left < right ? -1 : 1;
 }
 
 export function verifyFixture(path) {

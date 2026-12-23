@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 
 import { checkAdoptionYaml, formatAdoptionCheckResultAsJson } from "./app/adoption/check";
-import { defaultAdoptionOptions } from "./app/adoption/profiles";
 import { combinedGeneratedWorkflowText, generateAdoptionWorkflows } from "./app/adoption/generate";
+import { defaultAdoptionOptions } from "./app/adoption/profiles";
 
 describe("adoption generator", () => {
   test("emits pinned workflow-standard-v1.3 refs", () => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
 import { selectTests, verifyFixture } from "./probe.mjs";
 
 const fixturePath = fileURLToPath(new URL("./fixture.json", import.meta.url));

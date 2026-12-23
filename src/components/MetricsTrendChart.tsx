@@ -1,6 +1,6 @@
-import type { BuildMetricsHistory } from "../build-metrics";
 import { createMetricsChartRows, metricsChartSeries } from "../app/metricsCatalog";
 import type { ChartLegendItem, MetricsChartSeriesId } from "../app/types";
+import type { BuildMetricsHistory } from "../build-metrics";
 import { ChartPanel, ChartSeriesLegend, useChartSeriesVisibility } from "./ChartComponents";
 
 export function MetricsTrendChart({ builds }: { builds: BuildMetricsHistory["builds"] }) {

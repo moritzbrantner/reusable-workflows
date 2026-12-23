@@ -3,8 +3,9 @@ import { ArrowLeft } from "lucide-react";
 import workflowContracts from "../../contracts/workflows.json";
 import { formatValue } from "../app/formatters";
 import { homeHref, workflowHref } from "../app/routes";
-import { parsedWorkflowsByFile } from "../app/workflowCatalog";
 import type { ContractField, ParsedWorkflow } from "../app/types";
+import { parsedWorkflowsByFile } from "../app/workflowCatalog";
+import { SiteHeader } from "../components/SiteHeader";
 import {
   Badge,
   Card,
@@ -19,7 +20,6 @@ import {
   StatDescription,
   StatValue,
 } from "../components/ui";
-import { SiteHeader } from "../components/SiteHeader";
 
 export function WorkflowPage({ workflow }: { workflow: ParsedWorkflow }) {
   const compatibilityContract = workflow.contract;
@@ -33,6 +33,18 @@ export function WorkflowPage({ workflow }: { workflow: ParsedWorkflow }) {
     .filter((caller): caller is ParsedWorkflow => Boolean(caller));
   const showDependencyCard = workflowRole === "Caller Workflow" || dependencyWorkflows.length > 0;
   const usageSnippet = buildCurrentUsageSnippet(workflow, workflowRole);
+  let contractStat: { value: number | string; label: string } = {
+    value: "—",
+    label: "Workflow call",
+  };
+  if (compatibilityContract) {
+    contractStat = {
+      value: Object.keys(compatibilityContract.inputs ?? {}).length,
+      label: "v1.3 inputs",
+    };
+  } else if (isReusableWorkflow) {
+    contractStat = { value: "YAML", label: "Current contract" };
+  }
 
   return (
     <>
@@ -53,7 +65,8 @@ export function WorkflowPage({ workflow }: { workflow: ParsedWorkflow }) {
               <Badge variant="outline">Current main</Badge>
               {compatibilityContract ? (
                 <Badge variant="outline">{workflowContracts.workflow_standard} snapshot</Badge>
-              ) : isReusableWorkflow ? (
+              ) : null}
+              {!compatibilityContract && isReusableWorkflow ? (
                 <Badge variant="outline">Independent capability</Badge>
               ) : null}
             </div>
@@ -76,19 +89,9 @@ export function WorkflowPage({ workflow }: { workflow: ParsedWorkflow }) {
               <StatDescription className="signal-board__stat-description">Callers</StatDescription>
             </Stat>
             <Stat className="signal-board__stat">
-              <StatValue className="signal-board__stat-value">
-                {compatibilityContract
-                  ? Object.keys(compatibilityContract.inputs ?? {}).length
-                  : isReusableWorkflow
-                    ? "YAML"
-                    : "—"}
-              </StatValue>
+              <StatValue className="signal-board__stat-value">{contractStat.value}</StatValue>
               <StatDescription className="signal-board__stat-description">
-                {compatibilityContract
-                  ? "v1.3 inputs"
-                  : isReusableWorkflow
-                    ? "Current contract"
-                    : "Workflow call"}
+                {contractStat.label}
               </StatDescription>
             </Stat>
           </div>

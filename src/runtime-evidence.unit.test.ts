@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
@@ -98,7 +98,9 @@ describe("callable runtime evidence transport", () => {
 
   test("all hosted shell steps parse with bash", () => {
     for (const step of steps) {
-      if (!step.run) continue;
+      if (!step.run) {
+        continue;
+      }
       const bash = spawnSync("bash", ["-n"], {
         input: step.run.replaceAll(/\$\{\{[^}]+\}\}/g, "expression"),
         encoding: "utf8",

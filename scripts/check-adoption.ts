@@ -2,6 +2,7 @@
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+
 import { parseAllDocuments } from "yaml";
 
 import { checkWorkflowObject, formatAdoptionCheckResultAsJson } from "../src/app/adoption/check";

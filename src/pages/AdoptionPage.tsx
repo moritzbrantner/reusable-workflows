@@ -1,11 +1,12 @@
 import { ArrowLeft, ClipboardCheck, FileCode2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { adoptionProfileById, adoptionProfiles, packageManagers } from "../app/adoption/profiles";
 import { checkAdoptionYaml } from "../app/adoption/check";
 import { combinedGeneratedWorkflowText, generateAdoptionWorkflows } from "../app/adoption/generate";
+import { adoptionProfileById, adoptionProfiles, packageManagers } from "../app/adoption/profiles";
 import type { AdoptionOptions, AdoptionProfileId, PackageManager } from "../app/adoption/types";
 import { homeHref } from "../app/routes";
+import { SiteHeader } from "../components/SiteHeader";
 import {
   Badge,
   Card,
@@ -20,7 +21,6 @@ import {
   StatDescription,
   StatValue,
 } from "../components/ui";
-import { SiteHeader } from "../components/SiteHeader";
 
 export function AdoptionPage() {
   const [options, setOptions] = useState<AdoptionOptions>(adoptionProfiles[0].options);

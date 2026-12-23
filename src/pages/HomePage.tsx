@@ -4,6 +4,9 @@ import workflowContracts from "../../contracts/workflows.json";
 import { buildMetricsHistory } from "../app/metricsCatalog";
 import { adoptionHref } from "../app/routes";
 import { parsedWorkflows, workflowGraphEdges, workflowGraphNodes } from "../app/workflowCatalog";
+import { DependencyGraph } from "../components/DependencyGraph";
+import { MetricsSection } from "../components/MetricsSection";
+import { SiteHeader } from "../components/SiteHeader";
 import {
   Badge,
   Card,
@@ -17,9 +20,6 @@ import {
   StatDescription,
   StatValue,
 } from "../components/ui";
-import { DependencyGraph } from "../components/DependencyGraph";
-import { MetricsSection } from "../components/MetricsSection";
-import { SiteHeader } from "../components/SiteHeader";
 import { WorkflowIndex } from "../components/WorkflowIndex";
 
 export function HomePage() {

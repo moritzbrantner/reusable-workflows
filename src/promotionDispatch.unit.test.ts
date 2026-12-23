@@ -1,7 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+
 import { expect, test } from "vitest";
 import { parseDocument } from "yaml";
 
@@ -46,7 +47,9 @@ test.each([true, false])("preflight rejects changed workflow files: %s", (change
     readFileSync(new URL("../.github/workflows/promote-branches.yml", import.meta.url), "utf8"),
   );
   const script: unknown = workflow.getIn(["jobs", "promote", "steps", 1, "run"]);
-  if (typeof script !== "string") throw new Error("Preflight script missing");
+  if (typeof script !== "string") {
+    throw new Error("Preflight script missing");
+  }
   const directory = mkdtempSync(join(tmpdir(), "promotion-preflight-"));
   const git = (...args: string[]) => {
     const result = spawnSync("git", args, {
@@ -54,7 +57,9 @@ test.each([true, false])("preflight rejects changed workflow files: %s", (change
       encoding: "utf8",
       timeout: 5000,
     });
-    if (result.status !== 0) throw new Error(result.stderr);
+    if (result.status !== 0) {
+      throw new Error(result.stderr);
+    }
     return result.stdout.trim();
   };
   try {
@@ -89,7 +94,9 @@ test.each([true, false])("preflight rejects changed workflow files: %s", (change
       },
     });
     expect(result.status).toBe(changed ? 1 : 0);
-    if (changed) expect(result.stderr).toContain("Token-free promotion cannot change");
+    if (changed) {
+      expect(result.stderr).toContain("Token-free promotion cannot change");
+    }
     expect(git("rev-parse", "target")).toBe(target);
   } finally {
     rmSync(directory, { recursive: true, force: true });
