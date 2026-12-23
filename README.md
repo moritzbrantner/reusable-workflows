@@ -71,6 +71,8 @@ source development -> local validation -> done
 
 The reusable validation workflows run the repository-owned validation command for the revision being checked and do not reuse results. The former validation-impact and validation-evidence workflows were removed because they added routing and trust state without external consumers.
 
+**Owner decision (2026-12-23): keep `passed-before` as a trial.** It stays limited to `asset-tooling` until a run after a merge there shows real skips with the minutes saved; wider use is decided on those numbers. The decision of 2026-10-13 against a generic success-evidence framework ([docs/exact-head-artifact-dag.md](docs/exact-head-artifact-dag.md)) still holds for the reusable workflows themselves: this is one opt-in action, not a routing or evidence layer.
+
 `.github/actions/passed-before` is the one exception, on trial since 2026-12-23 at the owner's request, with `asset-tooling` as its first consumer. Measured over a week in 18 repositories, about a third of all CI minutes went to runs after a merge, most of them on files the pull request had just tested. The action lets one job skip its expensive steps when the exact content it reads has already passed:
 
 ```yaml
