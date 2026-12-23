@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
-import type { BuildMetricsEntry } from "./build-metrics";
 import { createMetricsChartRows } from "./app/metricsCatalog";
+import type { BuildMetricsEntry } from "./build-metrics";
 
 describe("metrics catalog", () => {
   test("indexes lower-is-better and higher-is-better metrics against the oldest visible run", () => {

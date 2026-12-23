@@ -68,10 +68,14 @@ function parseWorkflowTriggers(workflowYaml: WorkflowYaml) {
 
 function parseWorkflowInputNames(workflowYaml: WorkflowYaml): string[] {
   const triggersValue = workflowYaml.on ?? workflowYaml.true;
-  if (!isYamlRecord(triggersValue)) return [];
+  if (!isYamlRecord(triggersValue)) {
+    return [];
+  }
 
   const workflowCall = triggersValue.workflow_call;
-  if (!isYamlRecord(workflowCall) || !isYamlRecord(workflowCall.inputs)) return [];
+  if (!isYamlRecord(workflowCall) || !isYamlRecord(workflowCall.inputs)) {
+    return [];
+  }
 
   return Object.keys(workflowCall.inputs).sort();
 }

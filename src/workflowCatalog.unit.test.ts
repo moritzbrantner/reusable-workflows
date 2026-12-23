@@ -3,12 +3,12 @@ import path from "node:path";
 
 import { describe, expect, test } from "vitest";
 
+import { parseWorkflowForCatalog } from "../scripts/workflow-catalog-data";
 import {
   parsedWorkflows,
   parsedWorkflowsByFile,
   workflowInputMetrics,
 } from "./app/workflowCatalog";
-import { parseWorkflowForCatalog } from "../scripts/workflow-catalog-data";
 
 const workflowsDir = path.resolve(import.meta.dirname, "..", ".github", "workflows");
 

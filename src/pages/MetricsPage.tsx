@@ -1,12 +1,12 @@
 import { ArrowLeft } from "lucide-react";
 
-import type { BuildMetricsHistory } from "../build-metrics";
-import { formatMetricRawValue, metricsChartSeries } from "../app/metricsCatalog";
 import { formatBytes, formatDateTime } from "../app/formatters";
+import { formatMetricRawValue, metricsChartSeries } from "../app/metricsCatalog";
 import { homeHref } from "../app/routes";
-import { Badge, Card, CardContent, Stat, StatDescription, StatValue } from "../components/ui";
+import type { BuildMetricsHistory } from "../build-metrics";
 import { MetricsTrendChart } from "../components/MetricsTrendChart";
 import { SiteHeader } from "../components/SiteHeader";
+import { Badge, Card, CardContent, Stat, StatDescription, StatValue } from "../components/ui";
 
 export function MetricsPage({ history }: { history: BuildMetricsHistory }) {
   const builds = history.builds;

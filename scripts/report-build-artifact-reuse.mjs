@@ -9,12 +9,16 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 function asDate(value, label) {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) throw new Error(`${label} must be an ISO-8601 timestamp`);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(`${label} must be an ISO-8601 timestamp`);
+  }
   return date;
 }
 
 function durationSeconds(start, end) {
-  if (!start || !end) return null;
+  if (!start || !end) {
+    return null;
+  }
   const value = (new Date(end).getTime() - new Date(start).getTime()) / 1000;
   return Number.isFinite(value) && value >= 0 ? value : null;
 }
@@ -24,7 +28,9 @@ function mean(values) {
 }
 
 function median(values) {
-  if (!values.length) return null;
+  if (!values.length) {
+    return null;
+  }
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
@@ -39,15 +45,25 @@ function step(job, name) {
 }
 
 export function classifyBuildArtifactJob(job) {
-  if (!step(job, IDENTITY_STEP) || !step(job, BUILD_STEP)) return null;
+  if (!step(job, IDENTITY_STEP) || !step(job, BUILD_STEP)) {
+    return null;
+  }
   const lookup = step(job, REUSE_CANDIDATE_STEP);
-  if (!lookup || lookup.conclusion === "skipped") return null;
+  if (!lookup || lookup.conclusion === "skipped") {
+    return null;
+  }
 
   const reuse = step(job, REUSE_STEP);
   const build = step(job, BUILD_STEP);
-  if (reuse?.conclusion === "success" && build?.conclusion === "skipped") return "hit";
-  if (build?.conclusion === "success") return "miss";
-  if (["failure", "cancelled", "timed_out"].includes(build?.conclusion)) return "failed";
+  if (reuse?.conclusion === "success" && build?.conclusion === "skipped") {
+    return "hit";
+  }
+  if (build?.conclusion === "success") {
+    return "miss";
+  }
+  if (["failure", "cancelled", "timed_out"].includes(build?.conclusion)) {
+    return "failed";
+  }
   return "unclassified";
 }
 
@@ -63,9 +79,13 @@ function environmentValue(lines, key, pattern) {
   const prefix = `${key}:`;
   for (const line of lines) {
     const trimmed = line.trim();
-    if (!trimmed.startsWith(prefix)) continue;
+    if (!trimmed.startsWith(prefix)) {
+      continue;
+    }
     const value = trimmed.slice(prefix.length).trim();
-    if (pattern.test(value)) return value;
+    if (pattern.test(value)) {
+      return value;
+    }
   }
   return null;
 }
@@ -74,12 +94,18 @@ export function parseBuildArtifactContract(logs) {
   const lines = normalizedLogLines(logs);
   let inputs = {};
   for (let index = 0; index < lines.length; index += 1) {
-    if (lines[index].trim() !== "##[group] Inputs") continue;
+    if (lines[index].trim() !== "##[group] Inputs") {
+      continue;
+    }
     const candidate = {};
     for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
-      if (lines[cursor].trim() === "##[endgroup]") break;
+      if (lines[cursor].trim() === "##[endgroup]") {
+        break;
+      }
       const match = lines[cursor].match(/^\s*([a-zA-Z0-9_]+):\s*(.*)$/);
-      if (match) candidate[match[1]] = match[2];
+      if (match) {
+        candidate[match[1]] = match[2];
+      }
     }
     if (candidate.source_sha || candidate.artifact_key || candidate.reuse_across_runs) {
       inputs = candidate;
@@ -97,17 +123,21 @@ export function parseBuildArtifactContract(logs) {
     sourceSha: sourceSha?.toLowerCase() ?? null,
     artifactKey: artifactKey || null,
     identityDigest: identityDigest?.toLowerCase() ?? null,
-    reuseAcrossRuns:
-      inputs.reuse_across_runs === "true"
-        ? true
-        : inputs.reuse_across_runs === "false"
-          ? false
-          : null,
+    reuseAcrossRuns: booleanInput(inputs.reuse_across_runs),
   };
 }
 
+function booleanInput(value) {
+  if (value === "true") {
+    return true;
+  }
+  return value === "false" ? false : null;
+}
+
 function jobIdentity(name, collapseCallerPrefix) {
-  if (!collapseCallerPrefix) return name;
+  if (!collapseCallerPrefix) {
+    return name;
+  }
   return name.split(" / ").at(-1) ?? name;
 }
 
@@ -239,11 +269,19 @@ function exactComparison(group) {
 function rollingComparison(group, until, rollingWeeks) {
   const buckets = Array.from({ length: rollingWeeks }, () => ({ hits: [], misses: [] }));
   for (const item of group) {
-    if (!item.startedAt || item.executionSeconds === null) continue;
+    if (!item.startedAt || item.executionSeconds === null) {
+      continue;
+    }
     const index = Math.floor((until.getTime() - new Date(item.startedAt).getTime()) / WEEK_MS);
-    if (index < 0 || index >= rollingWeeks) continue;
-    if (item.reuseOutcome === "hit") buckets[index].hits.push(item.executionSeconds);
-    if (item.reuseOutcome === "miss") buckets[index].misses.push(item.executionSeconds);
+    if (index < 0 || index >= rollingWeeks) {
+      continue;
+    }
+    if (item.reuseOutcome === "hit") {
+      buckets[index].hits.push(item.executionSeconds);
+    }
+    if (item.reuseOutcome === "miss") {
+      buckets[index].misses.push(item.executionSeconds);
+    }
   }
   const weekly = buckets.map((bucket, weekIndex) => {
     const end = new Date(until.getTime() - weekIndex * WEEK_MS);
@@ -347,7 +385,9 @@ function gh(args, json = true) {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
   if (result.status !== 0) {
     throw new Error(result.stderr.trim() || `gh api exited with ${result.status}`);
   }
@@ -403,7 +443,9 @@ function collect(options) {
         "jobs",
       );
       for (const job of jobs) {
-        if (!step(job, IDENTITY_STEP) || !step(job, BUILD_STEP)) continue;
+        if (!step(job, IDENTITY_STEP) || !step(job, BUILD_STEP)) {
+          continue;
+        }
         coverage.candidateBuildArtifactJobs += 1;
         if (classifyBuildArtifactJob(job) === null) {
           coverage.excludedReuseDisabledOrIneligible += 1;
@@ -432,7 +474,9 @@ function collect(options) {
           contract,
           collapseCallerPrefix: options.collapseCallerPrefix,
         });
-        if (observation) observations.push(observation);
+        if (observation) {
+          observations.push(observation);
+        }
       }
     }
   }
@@ -449,20 +493,29 @@ function parseArgs(argv) {
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
-    if (arg === "--repo") options.repos.push(argv[++index]);
-    else if (arg === "--since") options.since = asDate(argv[++index], "--since");
-    else if (arg === "--until") options.until = asDate(argv[++index], "--until");
-    else if (arg === "--rolling-weeks") {
+    if (arg === "--repo") {
+      options.repos.push(argv[++index]);
+    } else if (arg === "--since") {
+      options.since = asDate(argv[++index], "--since");
+    } else if (arg === "--until") {
+      options.until = asDate(argv[++index], "--until");
+    } else if (arg === "--rolling-weeks") {
       options.rollingWeeks = Number.parseInt(argv[++index], 10);
-    } else if (arg === "--collapse-caller-job-prefix") options.collapseCallerPrefix = true;
-    else if (arg === "--help" || arg === "-h") options.help = true;
-    else throw new Error(`unknown argument: ${arg}`);
+    } else if (arg === "--collapse-caller-job-prefix") {
+      options.collapseCallerPrefix = true;
+    } else if (arg === "--help" || arg === "-h") {
+      options.help = true;
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
+    }
   }
   if (!Number.isInteger(options.rollingWeeks) || options.rollingWeeks < 1) {
     throw new Error("--rolling-weeks must be positive");
   }
   options.since ??= new Date(options.until.getTime() - WEEK_MS);
-  if (options.since > options.until) throw new Error("--since must not be after --until");
+  if (options.since > options.until) {
+    throw new Error("--since must not be after --until");
+  }
   return options;
 }
 
@@ -472,8 +525,12 @@ function usage() {
 
 export function main(argv = process.argv.slice(2)) {
   const options = parseArgs(argv);
-  if (options.help) return process.stdout.write(usage());
-  if (!options.repos.length) throw new Error("at least one --repo OWNER/REPO is required");
+  if (options.help) {
+    return process.stdout.write(usage());
+  }
+  if (!options.repos.length) {
+    throw new Error("at least one --repo OWNER/REPO is required");
+  }
   const { observations, coverage } = collect(options);
   process.stdout.write(
     `${JSON.stringify(

@@ -14,10 +14,10 @@ import {
   TestTube2,
   Workflow,
 } from "lucide-react";
+import workflowCatalogData from "virtual:workflow-catalog-data";
 
 import workflowContracts from "../../contracts/workflows.json";
 import type { ParsedJob, ParsedWorkflow, WorkflowContract, WorkflowMetadata } from "./types";
-import workflowCatalogData from "virtual:workflow-catalog-data";
 
 type WorkflowCatalogData = Record<
   string,

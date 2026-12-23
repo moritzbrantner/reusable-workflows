@@ -44,9 +44,13 @@ function listedWorkflows(markdown: string, heading: string): string[] {
   expect(start, `missing "### ${heading}" section`).toBeGreaterThanOrEqual(0);
   const listed: string[] = [];
   for (const line of lines.slice(start + 1)) {
-    if (/^#{1,3} /.test(line)) break;
+    if (/^#{1,3} /.test(line)) {
+      break;
+    }
     const match = /^- `([\w.-]+\.yml)`/.exec(line);
-    if (match) listed.push(`.github/workflows/${match[1]}`);
+    if (match) {
+      listed.push(`.github/workflows/${match[1]}`);
+    }
   }
   return listed.sort();
 }

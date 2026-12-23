@@ -1,18 +1,18 @@
 /* eslint-disable no-console */
 
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 
 import {
+  type BuildMetricsEntry,
   emptyBuildMetricsHistory,
   mergeBuildMetricsHistory,
   normalizeBuildMetricsHistory,
   parseJsonObject,
 } from "../src/build-metrics";
-import type { BuildMetricsEntry } from "../src/build-metrics";
 
 type WorkflowRunEvent = {
   workflow_run?: {
