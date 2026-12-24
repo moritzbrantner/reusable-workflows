@@ -253,3 +253,141 @@ describe("passed-before action", () => {
     expect(run("record", { PASSED_KEY: "passed-anything" }).status).toBe(2);
   });
 });
+
+describe("passed-before filter", () => {
+  const matrix = {
+    include: [
+      { name: "kits", inputs: "digest-kits", timeout: 30 },
+      { name: "oracles/tree", inputs: "digest-tree", timeout: 100 },
+      { name: "recipes", inputs: "", timeout: 60 },
+    ],
+  };
+  /** The key the job of one matrix entry computes in its own check step. */
+  const keyOfJob = (name: string, inputs: string) =>
+    keyOf({
+      PASSED_CHECK: `blender-script-${name}`,
+      PASSED_PATHS: "",
+      PASSED_EXTRA: inputs,
+    });
+  const filter = (env: Record<string, string> = {}, input: unknown = matrix) =>
+    run("filter", {
+      PASSED_CHECK: "blender-script-",
+      PASSED_PATHS: "",
+      PASSED_MATRIX: JSON.stringify(input, null, 2),
+      ...env,
+    });
+  const asked = () => readFileSync(join(dir, "curl.log"), "utf8").trim().split("\n");
+
+  it("is wired into the action", () => {
+    const source = readFileSync(action, "utf8");
+    expect(source).toContain('bash "$GITHUB_ACTION_PATH/passed-before.sh" filter');
+    expect(source).toContain("steps.filter.outputs.matrix");
+    expect(source).toContain("steps.filter.outputs.remaining");
+  });
+
+  it("takes out the jobs whose own key already passed and keeps the others whole", () => {
+    const tree = keyOfJob("oracles/tree", "digest-tree");
+    rmSync(join(dir, "curl.log"), { force: true });
+    api([{ name: tree, run: 21, created_at: "2026-12-22T09:00:00Z" }]);
+
+    const result = filter();
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.outputs.matrix!)).toEqual({
+      include: [matrix.include[0], matrix.include[2]],
+    });
+    expect(result.outputs.matrix).not.toContain("\n");
+    expect(result.outputs.remaining).toBe("2");
+    expect(JSON.parse(result.outputs.skipped!)).toEqual([
+      {
+        name: "oracles/tree",
+        run_url: "https://github.com/owner/repo/actions/runs/21",
+        created: "2026-12-22T09:00:00Z",
+      },
+    ]);
+    expect(result.stdout).toContain("'blender-script-oracles/tree' already passed");
+    // The entry without a digest has no key, so nothing is asked for it.
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("keeps a job whose digest differs from the one that passed", () => {
+    api([{ name: keyOfJob("oracles/tree", "another-digest") }]);
+    const result = filter();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.outputs.remaining).toBe("3");
+    expect(result.outputs.skipped).toBe("[]");
+  });
+
+  it("reports an emptied matrix, which no job may start on", () => {
+    const only = { include: [matrix.include[1]], extra: "kept" };
+    api([{ name: keyOfJob("oracles/tree", "digest-tree") }]);
+    const result = filter({}, only);
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.outputs.matrix!)).toEqual({
+      include: [],
+      extra: "kept",
+    });
+    expect(result.outputs.remaining).toBe("0");
+
+    const empty = filter({}, { include: [] });
+    expect(empty.status, empty.stderr).toBe(0);
+    expect(empty.outputs.remaining).toBe("0");
+  });
+
+  it("keeps every job when switched off or on a re-run, without asking", () => {
+    api([
+      { name: keyOfJob("oracles/tree", "digest-tree") },
+      { name: keyOfJob("kits", "digest-kits") },
+    ]);
+    rmSync(join(dir, "curl.log"), { force: true });
+    const cases: Record<string, string>[] = [
+      { PASSED_ENABLED: "false" },
+      { GITHUB_RUN_ATTEMPT: "2" },
+    ];
+    for (const env of cases) {
+      const result = filter(env);
+      expect(result.status, result.stderr).toBe(0);
+      expect(JSON.parse(result.outputs.matrix!)).toEqual(matrix);
+      expect(result.outputs.remaining).toBe("3");
+      expect(result.asked).toBe(false);
+    }
+  });
+
+  it("stops asking after one failed request and keeps the rest", () => {
+    rmSync(join(dir, "curl.log"), { force: true });
+    api("fails");
+    const result = filter();
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.outputs.matrix!)).toEqual(matrix);
+    expect(result.outputs.remaining).toBe("3");
+    expect(result.stderr).toContain("stopped looking after a failed request");
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("does not match a job that runs on another platform than the planning job", () => {
+    api([
+      {
+        name: keyOf({
+          PASSED_CHECK: "blender-script-kits",
+          PASSED_PATHS: "",
+          PASSED_EXTRA: "digest-kits",
+          RUNNER_OS: "macOS",
+        }),
+      },
+    ]);
+    expect(filter().outputs.remaining).toBe("3");
+  });
+
+  it("refuses a matrix it cannot read", () => {
+    const text = run("filter", {
+      PASSED_CHECK: "job-",
+      PASSED_PATHS: "",
+      PASSED_MATRIX: "[]",
+    });
+    expect(text.status).toBe(2);
+    expect(text.stderr).toContain("'include' list");
+
+    const unnamed = filter({}, { include: [{ inputs: "digest" }] });
+    expect(unnamed.status).toBe(2);
+    expect(unnamed.stderr).toContain("needs 'name'");
+  });
+});

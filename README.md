@@ -106,6 +106,36 @@ steps:
 - **The caller owns the list of inputs.** A path that matches no tracked file fails the step, because a misspelt path would freeze the key. Anything the check reads that is not in the repository (an unpinned tool, a service) belongs in `extra` or is covered only by the retention limit and the full runs. If the list is incomplete the check stays green when it should not; when unsure, list `.`.
 - **Trust.** A marker is accepted from any workflow run of the repository's own branches. Someone who can push a branch can therefore store a marker, which is the same trust as editing the workflow on that branch.
 
+**Leaving a job out before it waits for a runner (owner decision, 2026-12-24).** A skipped job still waits for a runner to say so; in `asset-tooling` jobs waited 5 to 32 minutes for one. Where one job plans a matrix for the others, `mode: filter` takes the entries that already passed out of that matrix:
+
+```yaml
+plan:
+  outputs:
+    jobs: ${{ steps.passed.outputs.matrix }}
+    any: ${{ steps.passed.outputs.remaining != '0' }}
+  steps:
+    - id: plan
+      run: ... # writes jobs={"include":[{"name":"kits","inputs":"<digest>",...}]}
+    - id: passed
+      uses: moritzbrantner/reusable-workflows/.github/actions/passed-before@<commit-sha>
+      with:
+        mode: filter
+        matrix: ${{ steps.plan.outputs.jobs }}
+        check: unit-tests-
+        enabled: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+tests:
+  needs: plan
+  if: needs.plan.outputs.any == 'true'
+  strategy:
+    matrix: ${{ fromJSON(needs.plan.outputs.jobs) }}
+```
+
+- **Each entry is asked for under its job's own key:** `check` followed by the entry's `name`, with the entry's `inputs` as `extra` (`name_key` and `extra_key` name other fields). The job keeps its own check and record steps unchanged; they are what stores the marker.
+- **Only jobs on the planning job's runner image can match**, because the key carries the platform of the job that computes it. Entries for other platforms stay in the matrix and look for themselves. For the same reason a new runner image reaches a left-out job only when the planning job runs on it too, or when the marker expires.
+- **Stays in the matrix:** an entry without a digest, everything on a re-run or with `enabled: false`, and everything after the first request that fails.
+- **A left-out job reports nothing**, so nothing may require it by name: gate the merge on a job that reads the plan. The planning job's summary lists what was left out and links the runs that passed.
+- **An emptied matrix** has `remaining` 0, and a job must not start on it.
+
 ### Canonical profile composition
 
 Reusable capabilities remain independently callable, but maintained fleet repositories should normally expose only the canonical caller files selected by their workflow profile: `validate.yml`, plus the profile's explicitly enabled `pages.yml`, `evidence.yml`, `publish.yml`, `deploy.yml`, or `release.yml` roles. Prefer adding jobs or matrices inside those callers over creating another top-level workflow file.

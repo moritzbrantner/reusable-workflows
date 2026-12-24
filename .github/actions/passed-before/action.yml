@@ -2,15 +2,18 @@ name: Passed Before
 description: >-
   Skip a check when the exact content it reads has already passed in this repository. `mode: check`
   hashes the listed paths and reports whether a marker for that hash exists; `mode: record` stores
-  the marker after the check passed for real. The job needs `actions: read` and a checkout.
+  the marker after the check passed for real. `mode: filter` takes the jobs that already passed out
+  of a matrix in the job that plans it. The job needs `actions: read` and a checkout.
 
 inputs:
   mode:
-    description: '"check" before the expensive steps, "record" after them.'
+    description: '"check" before the expensive steps, "record" after them, "filter" in the job that plans a matrix.'
     required: false
     default: check
   check:
-    description: Stable name of the check, unique per matrix leg (mode check).
+    description: >-
+      Stable name of the check, unique per matrix leg (mode check). In mode filter, the text every
+      entry's name is appended to, so that it spells the name the entry's own check step uses.
     required: false
     default: ""
   paths:
@@ -31,6 +34,20 @@ inputs:
       re-run of a workflow always runs the check (mode check).
     required: false
     default: "true"
+  matrix:
+    description: >-
+      The matrix as JSON, an object with an `include` list of entries (mode filter). Every entry is
+      one job; an entry without a digest of its own stays in the matrix.
+    required: false
+    default: ""
+  name_key:
+    description: The field of a matrix entry that names its check (mode filter).
+    required: false
+    default: name
+  extra_key:
+    description: The field of a matrix entry that holds its digest, the `extra` of its own check step (mode filter).
+    required: false
+    default: inputs
   key:
     description: The key output of the check step (mode record).
     required: false
@@ -58,12 +75,23 @@ outputs:
   run_url:
     description: The run that passed, when hit is "true".
     value: ${{ steps.check.outputs.run_url }}
+  matrix:
+    description: The matrix without the entries whose inputs already passed, as one line of JSON (mode filter).
+    value: ${{ steps.filter.outputs.matrix }}
+  remaining:
+    description: >-
+      How many entries are left (mode filter). A job must not start on an empty matrix, so guard it
+      with `remaining != '0'`.
+    value: ${{ steps.filter.outputs.remaining }}
+  skipped:
+    description: The entries taken out, as a JSON list of name, run_url and created (mode filter).
+    value: ${{ steps.filter.outputs.skipped }}
 
 runs:
   using: composite
   steps:
     - name: Reject an unknown mode
-      if: ${{ inputs.mode != 'check' && inputs.mode != 'record' }}
+      if: ${{ inputs.mode != 'check' && inputs.mode != 'record' && inputs.mode != 'filter' }}
       shell: bash
       env:
         PASSED_MODE: ${{ inputs.mode }}
@@ -81,6 +109,21 @@ runs:
         PASSED_ENABLED: ${{ inputs.enabled }}
         GH_TOKEN: ${{ inputs.token }}
       run: bash "$GITHUB_ACTION_PATH/passed-before.sh" check
+
+    - name: Take the jobs that already passed out of the matrix
+      id: filter
+      if: ${{ inputs.mode == 'filter' }}
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      env:
+        PASSED_CHECK: ${{ inputs.check }}
+        PASSED_PATHS: ${{ inputs.paths }}
+        PASSED_MATRIX: ${{ inputs.matrix }}
+        PASSED_NAME_KEY: ${{ inputs.name_key }}
+        PASSED_EXTRA_KEY: ${{ inputs.extra_key }}
+        PASSED_ENABLED: ${{ inputs.enabled }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/passed-before.sh" filter
 
     - name: Prepare the marker
       id: record
