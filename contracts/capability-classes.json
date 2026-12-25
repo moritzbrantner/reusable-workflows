@@ -338,6 +338,7 @@
         "cache_paths",
         "cache_restore_keys",
         "cancel_in_progress",
+        "cargo_cache_key",
         "concurrency_group",
         "e2e_command",
         "format_command",

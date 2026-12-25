@@ -206,7 +206,7 @@ Pushes with this token do not start push-triggered workflows. Each optional `dis
 
 ### Compatibility only
 
-- `validate-repo.yml` — combined scaffold-v2 compatibility workflow. Do not adopt it in new repositories.
+- `validate-repo.yml` — combined scaffold-v2 compatibility workflow. Do not adopt it in new repositories. A repository that calls it more than once with `cache_cargo` sets a different `cargo_cache_key` on each call; otherwise the calls share one Cargo cache and only the first to finish stores it.
 - `fast-validation.yml` — Node/Bun convenience adapter retained with a stable interface for existing callers. New callers use `command-validation.yml`, the single preferred generic adapter.
 
 `contracts/capability-classes.json` is the machine-readable form of these classes. Specialized, legacy and compatibility workflows have frozen input and secret sets there: new validation semantics go behind a repository command or `coding-tooling`, and growing one of those interfaces requires a deliberate edit to that file.
