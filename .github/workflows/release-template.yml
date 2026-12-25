@@ -169,6 +169,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-npm-
 
+      # A build from another compiler is useless, and an exact key match is never saved again.
+      - name: Identify Rust for the Cargo cache
+        id: cargo-cache-rust
+        if: ${{ inputs.cache_cargo }}
+        run: |
+          version="$(rustc --version | awk '{ print $2 "-" substr($3, 2) }' || true)"
+          echo "version=${version:-none}" >> "$GITHUB_OUTPUT"
+
       - name: Cache Cargo
         if: ${{ inputs.cache_cargo }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -177,9 +185,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-${{ hashFiles(inputs.cargo_cache_dependency_path) }}
+          key: ${{ runner.os }}-cargo-${{ steps.cargo-cache-rust.outputs.version }}-${{ hashFiles(inputs.cargo_cache_dependency_path) }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-cargo-${{ steps.cargo-cache-rust.outputs.version }}-
 
       - name: Install dependencies
         if: ${{ inputs.install_command != '' }}
