@@ -71,9 +71,56 @@ source development -> local validation -> done
 
 The reusable validation workflows run the repository-owned validation command for the revision being checked and do not reuse results. The former validation-impact and validation-evidence workflows were removed because they added routing and trust state without external consumers.
 
-**Owner decision (2026-12-23): keep `passed-before` as a trial.** It stays limited to `asset-tooling` until a run after a merge there shows real skips with the minutes saved; wider use is decided on those numbers. The decision of 2026-10-13 against a generic success-evidence framework ([docs/exact-head-artifact-dag.md](docs/exact-head-artifact-dag.md)) still holds for the reusable workflows themselves: this is one opt-in action, not a routing or evidence layer.
+**Owner decision (2026-12-25): skip validation on `main` when the pull request already passed on the same files.** This ends the trial of `passed-before` that began in `asset-tooling` on 2026-12-23: any repository may use it. The decision of 2026-10-13 against a generic success-evidence framework ([docs/exact-head-artifact-dag.md](docs/exact-head-artifact-dag.md)) still holds for the reusable workflows themselves: this is one opt-in action, not a routing or evidence layer.
 
-`.github/actions/passed-before` is the one exception, on trial since 2026-12-23 at the owner's request, with `asset-tooling` as its first consumer. Measured over a week in 18 repositories, about a third of all CI minutes went to runs after a merge, most of them on files the pull request had just tested. The action lets one job skip its expensive steps when the exact content it reads has already passed:
+Measured over a week in 18 repositories, about a third of all CI minutes went to runs after a merge, most of them on files the pull request had just tested. `.github/actions/passed-before` avoids that for a whole run (`mode: tree`), for one job, or for the jobs of a matrix.
+
+**A whole run after a merge.** One job asks, every other job waits for it, and `merge-ready` gets its name:
+
+```yaml
+jobs:
+  tree:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      hit: ${{ steps.passed.outputs.hit }}
+      key: ${{ steps.passed.outputs.key }}
+      run_url: ${{ steps.passed.outputs.run_url }}
+    steps:
+      - uses: actions/checkout@<sha>
+        with:
+          fetch-depth: 2
+      - id: passed
+        uses: moritzbrantner/reusable-workflows/.github/actions/passed-before@<commit-sha>
+        with:
+          mode: tree
+  validate:
+    needs: tree
+    if: needs.tree.outputs.hit != 'true'
+    # ...
+  merge-ready:
+    if: ${{ always() }}
+    needs: [tree, validate]
+    # ...
+    steps:
+      - uses: moritzbrantner/reusable-workflows/.github/actions/merge-ready@<commit-sha>
+        with:
+          needs: ${{ toJSON(needs) }}
+          required: '["validate"]'
+          passed-tree: tree
+```
+
+- **What counts as passed:** a finished, successful pull request run of the same workflow file on the same Git tree, in which every required job succeeded. A run that failed, was cancelled, came from a fork or skipped a required job never counts. The workflow file, its pins and its inputs are part of the tree.
+- **Where pull requests leave out required jobs on purpose** (`allow-skipped`), name every job that the run after the merge would start in `passed-tree-required`. A pass is stored when those succeeded.
+- **Only a branch that is up to date with its base leaves a pass.** Otherwise the merge result differs from the branch's head, and after the merge everything runs. The checkout needs `fetch-depth: 2` and no `ref`, to compare the two.
+- **Pull requests are always validated in full.** So is a run on a schedule, by hand or again ("Re-run all jobs"), and any run where GitHub does not answer. A pass is valid for 7 days.
+- **`merge-ready` still reports** after the merge and accepts skipped jobs only on a hit, never failed or cancelled ones.
+- **Deployments and publishing** stay outside: do not give them the `if`. Another workflow finds the run to take a result from with `mode: tree` and `workflow: .github/workflows/<file>.yml`; the output is `run_id`. It checks out the commit in question first.
+- **Caches that only `main` writes** go stale when `main` skips. Pull requests cannot replace them for each other. Such a repository also keys what the cache depends on with `mode: check`, stores that pass from full runs on `main`, and sets `enabled` of `mode: tree` to its `hit`.
+
+**One job.** The action lets one job skip its expensive steps when the exact content it reads has already passed:
 
 ```yaml
 permissions:

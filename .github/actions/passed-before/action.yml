@@ -3,11 +3,14 @@ description: >-
   Skip a check when the exact content it reads has already passed in this repository. `mode: check`
   hashes the listed paths and reports whether a marker for that hash exists; `mode: record` stores
   the marker after the check passed for real. `mode: filter` takes the jobs that already passed out
-  of a matrix in the job that plans it. The job needs `actions: read` and a checkout.
+  of a matrix in the job that plans it. `mode: tree` tells a run after a merge whether a pull
+  request already passed on the whole same tree. The job needs `actions: read` and a checkout.
 
 inputs:
   mode:
-    description: '"check" before the expensive steps, "record" after them, "filter" in the job that plans a matrix.'
+    description: >-
+      "check" before the expensive steps, "record" after them, "filter" in the job that plans a
+      matrix, "tree" in the job every other job of a workflow waits for.
     required: false
     default: check
   check:
@@ -56,6 +59,12 @@ inputs:
     description: Days a pass stays valid. After that the check runs again even on unchanged inputs (mode record).
     required: false
     default: "7"
+  workflow:
+    description: >-
+      Path of the workflow whose pull request run has to have passed, for example
+      `.github/workflows/ci.yml` (mode tree). Empty means the running workflow.
+    required: false
+    default: ""
   working_directory:
     description: Directory inside the checkout that the paths are relative to.
     required: false
@@ -68,13 +77,16 @@ inputs:
 outputs:
   key:
     description: Name of the marker for this check and these inputs.
-    value: ${{ steps.check.outputs.key }}
+    value: ${{ steps.check.outputs.key || steps.tree.outputs.key }}
   hit:
     description: '"true" when the same inputs already passed and the check may be skipped.'
-    value: ${{ steps.check.outputs.hit }}
+    value: ${{ steps.check.outputs.hit || steps.tree.outputs.hit }}
   run_url:
     description: The run that passed, when hit is "true".
-    value: ${{ steps.check.outputs.run_url }}
+    value: ${{ steps.check.outputs.run_url || steps.tree.outputs.run_url }}
+  run_id:
+    description: The ID of the pull request run that passed, when hit is "true" (mode tree).
+    value: ${{ steps.tree.outputs.run_id }}
   matrix:
     description: The matrix without the entries whose inputs already passed, as one line of JSON (mode filter).
     value: ${{ steps.filter.outputs.matrix }}
@@ -91,7 +103,7 @@ runs:
   using: composite
   steps:
     - name: Reject an unknown mode
-      if: ${{ inputs.mode != 'check' && inputs.mode != 'record' && inputs.mode != 'filter' }}
+      if: ${{ inputs.mode != 'check' && inputs.mode != 'record' && inputs.mode != 'filter' && inputs.mode != 'tree' }}
       shell: bash
       env:
         PASSED_MODE: ${{ inputs.mode }}
@@ -124,6 +136,17 @@ runs:
         PASSED_ENABLED: ${{ inputs.enabled }}
         GH_TOKEN: ${{ inputs.token }}
       run: bash "$GITHUB_ACTION_PATH/passed-before.sh" filter
+
+    - name: Look for a pull request run that passed on the same tree
+      id: tree
+      if: ${{ inputs.mode == 'tree' }}
+      shell: bash
+      env:
+        PASSED_WORKFLOW: ${{ inputs.workflow }}
+        PASSED_EXTRA: ${{ inputs.extra }}
+        PASSED_ENABLED: ${{ inputs.enabled }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/passed-before.sh" tree
 
     - name: Prepare the marker
       id: record
