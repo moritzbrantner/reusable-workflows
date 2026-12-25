@@ -114,6 +114,11 @@ on:
         required: false
         type: boolean
         default: false
+      cargo_cache_key:
+        description: "Distinguishes this call's Cargo cache. Set a different value on each call when a repository calls this workflow more than once with cache_cargo; without it all calls share one key and only the first to finish stores its cache."
+        required: false
+        type: string
+        default: ""
       cache_paths:
         description: "Newline-separated actions/cache paths, relative to the repository root, restored before install_command and saved on success. Skipped unless cache_key is also set."
         required: false
@@ -210,6 +215,8 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ${{ inputs.working_directory }}
+          # rust-cache already adds the job ID, but that is `validate` for every caller.
+          key: ${{ inputs.cargo_cache_key }}
 
       - name: Cache caller paths
         if: ${{ inputs.cache_paths != '' && inputs.cache_key != '' }}
