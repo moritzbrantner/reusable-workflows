@@ -384,7 +384,7 @@ jobs:
           - tool: wasm-pack
             version: "0.15.2"
           - tool: wasm-bindgen
-            version: "0.2.130"
+            version: "0.2.131"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install verified CLI
