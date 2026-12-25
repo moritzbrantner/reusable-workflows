@@ -391,3 +391,167 @@ describe("passed-before filter", () => {
     expect(unnamed.stderr).toContain("needs 'name'");
   });
 });
+
+describe("passed-before tree", () => {
+  const workflow = ".github/workflows/ci.yml";
+  const passedRun = {
+    event: "pull_request",
+    path: workflow,
+    status: "completed",
+    conclusion: "success" as string | null,
+  };
+
+  /** Answers the artifact list with one marker, and each question for a run with the next of `runs`. */
+  function markerFrom(name: string, runs: (typeof passedRun)[]) {
+    api([{ name, run: 51 }]);
+    const list = readFileSync(join(bin, "curl"), "utf8").split("\n").slice(2).join("\n");
+    runs.forEach((answer, index) =>
+      writeFileSync(join(dir, `run-${index + 1}`), JSON.stringify(answer)),
+    );
+    writeFileSync(
+      join(bin, "curl"),
+      `#!/usr/bin/env bash
+if [[ "$*" == */actions/runs/51* ]]; then
+  echo asked >> "${dir}/runs.log"
+  cat "${dir}/run-$(wc -l < "${dir}/runs.log" | tr -d ' ')"
+  exit
+fi
+${list}
+`,
+    );
+    rmSync(join(dir, "runs.log"), { force: true });
+  }
+
+  const revision = (name = "HEAD") =>
+    spawnSync("git", ["rev-parse", name], { cwd: repo, encoding: "utf8" }).stdout.trim();
+
+  const tree = (env: Record<string, string> = {}) =>
+    run("tree", {
+      PASSED_CHECK: "",
+      PASSED_PATHS: "",
+      PASSED_WAIT: "0",
+      GITHUB_WORKFLOW_REF: `owner/repo/${workflow}@refs/heads/main`,
+      GITHUB_EVENT_NAME: "push",
+      GITHUB_SHA: revision(),
+      ...env,
+    });
+
+  /** A pull request's run, on the merge of `head` into the checked out branch. */
+  function pullRequest(head: string, env: Record<string, string> = {}) {
+    git("merge", "-q", "--no-ff", "-m", "merge", head);
+    const event = join(dir, "event.json");
+    writeFileSync(event, JSON.stringify({ pull_request: { head: { sha: revision(head) } } }));
+    return tree({ GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: event, ...env });
+  }
+
+  function branch() {
+    git("checkout", "-q", "-b", "topic");
+    commit({ "src/a.ts": "topic" });
+    git("checkout", "-q", "-");
+  }
+
+  /** The key of a green pull request run, with its squash merge checked out. */
+  function squashMerged() {
+    branch();
+    const base = revision();
+    const { outputs } = pullRequest("topic");
+    git("reset", "-q", "--hard", base);
+    git("merge", "-q", "--squash", "topic");
+    git("commit", "-q", "-m", "squashed");
+    return outputs.key!;
+  }
+
+  it("finds the pull request run of the same tree after a squash merge", () => {
+    const key = squashMerged();
+    expect(key).toMatch(/^passed-tree-github-workflows-ci-yml-[0-9a-f]{64}$/);
+    markerFrom(key, [passedRun]);
+    const result = tree();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.outputs).toEqual({
+      key,
+      hit: "true",
+      run_id: "51",
+      run_url: "https://github.com/owner/repo/actions/runs/51",
+    });
+    markerFrom(key, [passedRun]);
+    expect(
+      tree({
+        GITHUB_EVENT_NAME: "workflow_run",
+        GITHUB_WORKFLOW_REF: "owner/repo/.github/workflows/pages.yml@refs/heads/main",
+        PASSED_WORKFLOW: workflow,
+      }).outputs.run_id,
+      "asked by another workflow",
+    ).toBe("51");
+  });
+
+  it("misses when the tree, the workflow or the extra text differs", () => {
+    markerFrom(squashMerged(), [passedRun]);
+    expect(tree({ PASSED_EXTRA: "other" }).outputs.hit).toBe("false");
+    expect(tree({ PASSED_WORKFLOW: ".github/workflows/other.yml" }).outputs.hit).toBe("false");
+    commit({ "docs/guide.md": "changed on main" });
+    expect(tree().outputs.hit).toBe("false");
+  });
+
+  it.each([
+    { conclusion: "failure" },
+    { conclusion: "cancelled" },
+    { event: "push" },
+    { path: ".github/workflows/other.yml" },
+  ])("does not trust a marker of a run with %o", (difference) => {
+    markerFrom(squashMerged(), [{ ...passedRun, ...difference }]);
+    const result = tree();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.outputs.hit).toBe("false");
+  });
+
+  it("waits for a run that is about to end, but not for ever", () => {
+    const key = squashMerged();
+    const running = { ...passedRun, status: "in_progress", conclusion: null };
+    markerFrom(key, [running, passedRun]);
+    expect(tree().outputs.hit).toBe("true");
+    markerFrom(key, [running, running, running, running]);
+    expect(tree().outputs.hit).toBe("false");
+  });
+
+  it("validates in full on a re-run, when switched off, on other events and when GitHub does not answer", () => {
+    const key = squashMerged();
+    const cases: Record<string, string>[] = [
+      { GITHUB_RUN_ATTEMPT: "2" },
+      { PASSED_ENABLED: "false" },
+      { GITHUB_EVENT_NAME: "schedule" },
+      { GITHUB_EVENT_NAME: "workflow_dispatch" },
+    ];
+    for (const env of cases) {
+      markerFrom(key, [passedRun]);
+      expect(tree(env).outputs.hit, JSON.stringify(env)).toBe("false");
+    }
+    api("fails");
+    const result = tree();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.outputs.hit).toBe("false");
+  });
+
+  it("gives a pull request no answer, and a key only if its head has the tree of its merge result", () => {
+    branch();
+    const upToDate = pullRequest("topic");
+    expect(upToDate.status, upToDate.stderr).toBe(0);
+    expect(upToDate.outputs.key).toMatch(/^passed-tree-/);
+    expect(upToDate.outputs.hit).toBe("false");
+    expect(upToDate.asked).toBe(false);
+
+    git("reset", "-q", "--hard", "HEAD^");
+    commit({ "src/b.ts": "main moved on" });
+    expect(pullRequest("topic").outputs.key, "behind its base").toBe("");
+  });
+
+  it("gives no key for a checkout that is not the merge result or lacks the head", () => {
+    branch();
+    expect(pullRequest("topic", { GITHUB_SHA: revision("topic") }).outputs.key).toBe("");
+    const event = join(dir, "event.json");
+    writeFileSync(event, JSON.stringify({ pull_request: { head: { sha: "f".repeat(40) } } }));
+    const shallow = tree({ GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: event });
+    expect(shallow.status, shallow.stderr).toBe(0);
+    expect(shallow.outputs.key).toBe("");
+    expect(shallow.stdout).toContain("fetch-depth: 2");
+  });
+});
