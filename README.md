@@ -113,6 +113,7 @@ jobs:
 ```
 
 - **What counts as passed:** a finished, successful pull request run of the same workflow file on the same Git tree, in which every required job succeeded. A run that failed, was cancelled, came from a fork or skipped a required job never counts. The workflow file, its pins and its inputs are part of the tree.
+- **Where pull requests leave out required jobs on purpose** (`allow-skipped`), name every job that the run after the merge would start in `passed-tree-required`. A pass is stored when those succeeded.
 - **Only a branch that is up to date with its base leaves a pass.** Otherwise the merge result differs from the branch's head, and after the merge everything runs. The checkout needs `fetch-depth: 2` and no `ref`, to compare the two.
 - **Pull requests are always validated in full.** So is a run on a schedule, by hand or again ("Re-run all jobs"), and any run where GitHub does not answer. A pass is valid for 7 days.
 - **`merge-ready` still reports** after the merge and accepts skipped jobs only on a hit, never failed or cancelled ones.

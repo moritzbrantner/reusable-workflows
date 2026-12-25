@@ -12,7 +12,7 @@ function evaluate(
   needs: unknown,
   required: unknown = ["test"],
   allowed: unknown = [],
-  { event = "push", passedTree = "", outputs = {} as Record<string, string> } = {},
+  { event = "push", passedTree = "", complete = "", outputs = {} as Record<string, string> } = {},
 ) {
   const failures: string[] = [];
   runInNewContext(script, {
@@ -22,6 +22,7 @@ function evaluate(
         MERGE_REQUIRED: JSON.stringify(required),
         MERGE_ALLOW_SKIPPED: JSON.stringify(allowed),
         MERGE_PASSED_TREE: passedTree,
+        MERGE_PASSED_TREE_REQUIRED: complete,
         GITHUB_EVENT_NAME: event,
       },
     },
@@ -89,11 +90,12 @@ describe("merge-ready action", () => {
     const plan = (hit: string, result = "success") => ({
       plan: { result, outputs: { hit, key: "passed-tree-ci", run_url: "" } },
     });
-    const check = (needs: object, event: string, allowed: string[] = []) => {
+    const check = (needs: object, event: string, allowed: string[] = [], complete = "") => {
       const outputs: Record<string, string> = {};
       const failures = evaluate(needs, ["test", "lint"], allowed, {
         event,
         passedTree: "plan",
+        complete,
         outputs,
       });
       return { failures, stored: outputs.key };
@@ -122,6 +124,15 @@ describe("merge-ready action", () => {
       expect(partial).toEqual({ failures: [], stored: undefined });
       const failed = check({ ...complete, lint: { result: "failure" } }, "pull_request");
       expect(failed.stored).toBeUndefined();
+    });
+
+    test("remembers a run that left out only jobs the run after the merge leaves out too", () => {
+      const needs = { ...plan("false"), test: success, lint: skipped };
+      const stored = (complete: string) => check(needs, "pull_request", ["lint"], complete).stored;
+      expect(stored('["test"]')).toBe("passed-tree-ci");
+      expect(stored('["test", "lint"]')).toBeUndefined();
+      expect(() => stored("[]")).toThrow("subset");
+      expect(() => stored('["typo"]')).toThrow("subset");
     });
 
     test.each(["failure", "cancelled", "skipped"])("rejects a tree job that was %s", (result) => {

@@ -18,6 +18,12 @@ inputs:
       jobs all succeeded is remembered for the run after the merge.
     required: false
     default: ""
+  passed-tree-required:
+    description: >-
+      JSON array of the required jobs that must have succeeded for that, where pull requests leave
+      out jobs on purpose: every job the run after the merge would start. Empty means `required`.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -28,6 +34,7 @@ runs:
         MERGE_REQUIRED: ${{ inputs.required }}
         MERGE_ALLOW_SKIPPED: ${{ inputs.allow-skipped }}
         MERGE_PASSED_TREE: ${{ inputs.passed-tree }}
+        MERGE_PASSED_TREE_REQUIRED: ${{ inputs.passed-tree-required }}
       with:
         script: |
           const list = (raw, label) => {
@@ -51,6 +58,12 @@ runs:
           if (tree && resultOf(tree) !== 'success') {
             throw new Error(`passed-tree job ${tree} did not succeed: ${resultOf(tree) ?? 'missing'}`);
           }
+          const complete = process.env.MERGE_PASSED_TREE_REQUIRED
+            ? list(process.env.MERGE_PASSED_TREE_REQUIRED, 'passed-tree-required')
+            : required;
+          if (complete.length === 0 || complete.some(id => !required.includes(id))) {
+            throw new Error('passed-tree-required must be a non-empty subset of required');
+          }
           const passed = tree ? (needs[tree].outputs ?? {}) : {};
           const isPullRequest = process.env.GITHUB_EVENT_NAME === 'pull_request';
           const treePassed = passed.hit === 'true' && !isPullRequest;
@@ -65,7 +78,7 @@ runs:
               ? `The same tree already passed in ${passed.run_url ?? 'a pull request run'}.`
               : 'All required validations succeeded or were explicitly out of scope.');
             // Only a complete pull request run counts for the run after the merge.
-            if (isPullRequest && passed.key && required.every(id => resultOf(id) === 'success')) {
+            if (isPullRequest && passed.key && complete.every(id => resultOf(id) === 'success')) {
               core.setOutput('key', passed.key);
             }
           }
