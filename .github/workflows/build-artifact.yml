@@ -265,11 +265,13 @@ jobs:
             echo "reuse_locator_name=reuse-receipt-build-artifact-${short_sha}-${short_identity}"
           } >> "$GITHUB_OUTPUT"
 
+      # Durations use the monotonic clock: the runner corrects the wall clock, also backwards.
       - name: Start artifact reuse lookup timing
         id: reuse-timing-start
         if: ${{ inputs.reuse_across_runs && steps.coordinates.outcome == 'success' && steps.identity.outcome == 'success' }}
         working-directory: .
-        run: echo "started_ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "started_ms=$(python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)')" >> "$GITHUB_OUTPUT"
 
       - name: Find reusable artifact receipt
         id: reuse-candidate
@@ -446,14 +448,15 @@ jobs:
         env:
           STARTED_MS: ${{ steps.reuse-timing-start.outputs.started_ms }}
         run: |
-          now_ms="$(date +%s%3N)"
+          now_ms="$(python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)')"
           echo "reuse_lookup_ms=$((now_ms - STARTED_MS))" >> "$GITHUB_OUTPUT"
 
       - name: Start artifact producer timing
         id: producer-timing-start
         if: ${{ steps.reuse.outputs.hit != 'true' }}
         working-directory: .
-        run: echo "started_ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "started_ms=$(python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)')" >> "$GITHUB_OUTPUT"
 
       - name: Set up Bun
         id: bun-setup
@@ -574,7 +577,7 @@ jobs:
         env:
           STARTED_MS: ${{ steps.producer-timing-start.outputs.started_ms }}
         run: |
-          now_ms="$(date +%s%3N)"
+          now_ms="$(python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)')"
           echo "setup_ms=$((now_ms - STARTED_MS))" >> "$GITHUB_OUTPUT"
           echo "build_started_ms=$now_ms" >> "$GITHUB_OUTPUT"
 
@@ -591,7 +594,7 @@ jobs:
         env:
           BUILD_STARTED_MS: ${{ steps.timing-setup.outputs.build_started_ms }}
         run: |
-          now_ms="$(date +%s%3N)"
+          now_ms="$(python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)')"
           echo "build_ms=$((now_ms - BUILD_STARTED_MS))" >> "$GITHUB_OUTPUT"
 
       - name: Define immutable artifact metadata
@@ -647,7 +650,8 @@ jobs:
         id: timing-upload-start
         if: ${{ steps.build.outcome == 'success' }}
         working-directory: .
-        run: echo "upload_started_ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "upload_started_ms=$(python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)')" >> "$GITHUB_OUTPUT"
 
       - name: Upload built artifact
         id: artifact
@@ -667,7 +671,7 @@ jobs:
         env:
           UPLOAD_STARTED_MS: ${{ steps.timing-upload-start.outputs.upload_started_ms }}
         run: |
-          now_ms="$(date +%s%3N)"
+          now_ms="$(python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)')"
           echo "upload_ms=$((now_ms - UPLOAD_STARTED_MS))" >> "$GITHUB_OUTPUT"
 
       - name: Determine artifact-build outcome

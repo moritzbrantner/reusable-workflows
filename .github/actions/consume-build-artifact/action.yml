@@ -53,10 +53,12 @@ outputs:
 runs:
   using: composite
   steps:
+    # The monotonic clock: the runner corrects the wall clock, also backwards.
     - name: Start verified artifact consumption timing
       id: timing-start
       shell: bash
-      run: echo "started_ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+      run: |
+        echo "started_ms=$(python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)')" >> "$GITHUB_OUTPUT"
 
     - name: Validate consumer coordinates
       shell: bash
@@ -199,7 +201,7 @@ runs:
         STARTED_MS: ${{ steps.timing-start.outputs.started_ms }}
       run: |
         set -euo pipefail
-        now_ms="$(date +%s%3N)"
+        now_ms="$(python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)')"
         bytes="$(python3 - <<'PY'
         from pathlib import Path
         import os

@@ -22,6 +22,7 @@ merge-ready:
     - uses: moritzbrantner/reusable-workflows/.github/actions/merge-ready@<commit-sha> # main
       with: # ...
     - uses: moritzbrantner/reusable-workflows/.github/actions/ratchet@<commit-sha> # main
+      if: ${{ !cancelled() }}
       with:
         artifacts: "*-artifacts"
         tests: |
@@ -31,9 +32,11 @@ merge-ready:
 
 `tests` names each suite and the file names of its reports. Reports of shards add up. A suite without a report fails, also on the first run.
 
+`if: ${{ !cancelled() }}` keeps the verdict visible when `merge-ready` has already failed, for example on a flaky test in another suite. Without it GitHub skips this step, and a suite that vanished in the same run stays unnoticed until the other failure is repaired.
+
 Run it on pull requests and on the default branch. Where a branch must be up to date before it merges, pull requests alone are enough.
 
-**With skip on `main`** (`passed-before`, `mode: tree`), add `if: needs.tree.outputs.hit != 'true'`. The numbers are stored under the Git tree, so those of the pull request are already the ones of `main`.
+**With skip on `main`** (`passed-before`, `mode: tree`), use `if: ${{ !cancelled() && needs.tree.outputs.hit != 'true' }}`. The numbers are stored under the Git tree, so those of the pull request are already the ones of `main`.
 
 ## Fewer tests on purpose
 
@@ -46,6 +49,12 @@ Add a file `.ratchet/<any-name>.json` in the change that removes the tests:
 It allows this one step and nothing later, and it stays as the record of why. Each change adds its own file, so pull requests do not conflict. To rename a suite or remove it, declare its whole number.
 
 Nobody edits a number to tighten it: tests that a change adds count from the moment it is merged.
+
+## When something else failed
+
+- **Tests failed:** they ran, so they are not missing. The table names them in a column of their own, and the message asks to repair them, not to declare a lower number.
+- **A suite left no result:** it is listed as `no result` beside the verdicts of the other suites.
+- **The run has any failure:** its numbers are not stored, so nothing later is compared with an incomplete run.
 
 ## How it finds the earlier number
 
