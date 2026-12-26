@@ -183,6 +183,10 @@ tests:
 - **A left-out job reports nothing**, so nothing may require it by name: gate the merge on a job that reads the plan. The planning job's summary lists what was left out and links the runs that passed.
 - **An emptied matrix** has `remaining` 0, and a job must not start on it.
 
+### Ratchets
+
+`.github/actions/ratchet` fails a pull request in which fewer tests ran and passed than on the default branch. It is one step after `merge-ready`, tightens by itself and has one deliberate way back. See [its README](.github/actions/ratchet/README.md).
+
 ### Canonical profile composition
 
 Reusable capabilities remain independently callable, but maintained fleet repositories should normally expose only the canonical caller files selected by their workflow profile: `validate.yml`, plus the profile's explicitly enabled `pages.yml`, `evidence.yml`, `publish.yml`, `deploy.yml`, or `release.yml` roles. Prefer adding jobs or matrices inside those callers over creating another top-level workflow file.
