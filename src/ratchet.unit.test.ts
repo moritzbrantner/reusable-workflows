@@ -138,6 +138,8 @@ case "$2" in
 repos/owner/repo/actions/artifacts\\?name=*)
   name=\${2#*name=}
   cat "${dir}/list-\${name%%&*}" 2>/dev/null || echo '{"artifacts":[]}' ;;
+repos/owner/repo/actions/runs/22)
+  echo '{"created_at":"2026-12-26T12:00:00Z"}' ;;
 repos/owner/repo/actions/artifacts/*/zip)
   id=\${2%/zip}
   cat "${dir}/zip-\${id##*/}" ;;
@@ -453,6 +455,89 @@ describe("skipped tests", () => {
     expect(result.status, result.log).toBe(0);
     expect(result.log).toContain("| skipped.unit | - | 1 |  | new |");
     expect(numbers(result.stored)).toEqual({ "tests.unit": 5, "skipped.unit": 1 });
+  });
+});
+
+describe("reports of cargo-nextest", () => {
+  /** As cargo-nextest 0.9.154 writes it with `report-skipped = "ignored"`. */
+  function nextest(
+    ran: string[],
+    ignored: string[],
+    { timestamp = "2026-12-26T12:03:00.351+00:00", shard = "" } = {},
+  ) {
+    const cases = [
+      ...ignored.map(
+        (name) =>
+          `<testcase name="${name}" classname="probe" time="0.000"><skipped message="Skipped: test does not match the run-ignored option"/></testcase>`,
+      ),
+      ...ran.map((name) => `<testcase name="${name}" classname="probe" time="0.005"/>`),
+    ];
+    mkdirSync(join(reports, "rust-artifacts"), { recursive: true });
+    writeFileSync(
+      join(reports, "rust-artifacts", `rust${shard}.xml`),
+      `<testsuites name="nextest-run" timestamp="${timestamp}"><testsuite name="probe">${cases.join("")}</testsuite></testsuites>`,
+    );
+  }
+
+  it("fails on a test that is ignored from the day it is added", () => {
+    save("HEAD^", { "tests.rust": { value: 1 }, "skipped.rust": { value: 0 } });
+    nextest(["a"], ["i1"]);
+    const result = ratchet("rust: rust.xml");
+    expect(result.status).toBe(1);
+    expect(result.log).toContain("skipped.rust: 1 tests were skipped, but 0 on the default branch");
+  });
+
+  it("passes when the change that starts to list ignored tests declares them", () => {
+    save("HEAD^", { "tests.rust": { value: 1 }, "skipped.rust": { value: 0 } });
+    commit({ ".ratchet/ignored.json": declaration(3, "Now listed.", "skipped.rust") });
+    git("reset", "-q", "--soft", "HEAD~2");
+    git("commit", "-q", "-m", "change");
+    nextest(["a"], ["i1", "i2", "i3"]);
+    const result = ratchet("rust: rust.xml");
+    expect(result.status, result.log).toBe(0);
+    expect(numbers(result.stored)).toEqual({ "tests.rust": 1, "skipped.rust": 3 });
+  });
+
+  it("counts an ignored test once, although every shard lists it", () => {
+    nextest(["a", "b"], ["i1", "i2"], { shard: "-1" });
+    nextest(["c"], ["i1", "i2"], { shard: "-2" });
+    expect(numbers(ratchet("rust: rust-*.xml").stored)).toEqual({
+      "tests.rust": 3,
+      "skipped.rust": 2,
+    });
+  });
+
+  it("does not count an ignored test as skipped when another run of the suite ran it", () => {
+    nextest(["a", "b"], ["i1", "i2"], { shard: "-1" });
+    nextest(["i1"], ["a", "b"], { shard: "-ignored-only" });
+    expect(numbers(ratchet("rust: rust-*.xml").stored)).toEqual({
+      "tests.rust": 3,
+      "skipped.rust": 1,
+    });
+  });
+
+  it("adds up the skipped tests of other runners as before, also with equal names", () => {
+    report("unit-1", 1, SKIPPED);
+    report("unit-2", 1, SKIPPED);
+    expect(numbers(ratchet().stored)).toEqual({ "tests.unit": 2, "skipped.unit": 2 });
+  });
+
+  it("refuses a report that is older than the run", () => {
+    save("HEAD^", { "tests.rust": { value: 1 }, "skipped.rust": { value: 0 } });
+    nextest(["a"], [], { timestamp: "2026-12-25T09:30:00.000+00:00" });
+    const result = ratchet("rust: rust.xml");
+    expect(result.status).toBe(1);
+    expect(result.log).toContain("a report was written at 2026-12-25 09:30 UTC, before this run");
+    expect(result.log).toContain("| tests.rust | 1 | - | | **no result** |");
+    expect(result.output).toBe("");
+  });
+
+  it("accepts a clock that is slightly behind, and a time it cannot read", () => {
+    for (const timestamp of ["2026-12-26T11:59:30Z", "2026-12-26T12:03:00", "yesterday"]) {
+      nextest(["a"], [], { timestamp });
+      const result = ratchet("rust: rust.xml");
+      expect(result.status, result.log).toBe(0);
+    }
   });
 });
 
