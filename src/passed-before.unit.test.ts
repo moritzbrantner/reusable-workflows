@@ -570,6 +570,29 @@ ${list}
     expect(result.outputs.hit).toBe("false");
   });
 
+  it("answers a merge queue only when the workflow asks for it, by the same rules", () => {
+    const key = squashMerged();
+    const queue = { GITHUB_EVENT_NAME: "merge_group" };
+    const asked = { ...queue, PASSED_MERGE_QUEUE: "true" };
+    const hit = (env: Record<string, string>, answer = passedRun) => {
+      markerFrom(key, [answer]);
+      const result = tree(env);
+      expect(result.status, result.stderr).toBe(0);
+      return result.outputs.hit;
+    };
+    expect(hit(queue)).toBe("false");
+    expect(hit({ ...queue, PASSED_MERGE_QUEUE: "false" })).toBe("false");
+    expect(hit(asked)).toBe("true");
+    expect(hit({ ...asked, PASSED_EXTRA: "another live build" })).toBe("false");
+    expect(hit({ ...asked, PASSED_ENABLED: "false" })).toBe("false");
+    expect(hit({ ...asked, GITHUB_RUN_ATTEMPT: "2" })).toBe("false");
+    expect(hit(asked, { ...passedRun, conclusion: "cancelled" })).toBe("false");
+    expect(hit(asked, { ...passedRun, event: "merge_group" })).toBe("false");
+    expect(hit({ ...asked, GITHUB_EVENT_NAME: "workflow_dispatch" })).toBe("false");
+    commit({ "src/b.ts": "the queue's base moved on" });
+    expect(hit(asked)).toBe("false");
+  });
+
   it("finds that run for a job that takes a result from it, on any event and on a re-run", () => {
     const key = squashMerged();
     const cases: Record<string, string>[] = [

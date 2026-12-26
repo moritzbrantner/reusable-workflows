@@ -196,7 +196,9 @@ record() {
 # A pull request's run only gets the key; merge-ready stores the marker once every required job succeeded. Some jobs
 # test the merge result and some the branch's head, and the workflow itself comes from the merge result, so there is a
 # key only if both are the same tree, which is the case for a branch that is up to date.
-# A push, or a run that another workflow's end started, gets the answer. Everything else validates in full.
+# A push, or a run that another workflow's end started, gets the answer, and so does a merge queue's run where the
+# caller asks for it: the queue is the last run before the merge, so that is not the default. Everything else
+# validates in full.
 #
 # `find` asks the same for a job that takes a result from that run, such as a report to publish. Nothing is skipped
 # on its answer, so it also answers a re-run and a run started by hand.
@@ -235,9 +237,14 @@ tree() {
     return 0
   fi
 
-  if [[ "$mode" == tree && "$event" != push && "$event" != workflow_run ]]; then
-    echo "passed-before: a run started by '$event' validates in full."
-    return 0
+  if [[ "$mode" == tree ]]; then
+    case "$event:${PASSED_MERGE_QUEUE:-false}" in
+    push:* | workflow_run:* | merge_group:true) ;;
+    *)
+      echo "passed-before: a run started by '$event' validates in full."
+      return 0
+      ;;
+    esac
   fi
   if [[ "${PASSED_ENABLED:-true}" != "true" ]]; then
     echo "passed-before: lookup is switched off for this run; everything runs."
