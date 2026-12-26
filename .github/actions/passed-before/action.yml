@@ -4,13 +4,16 @@ description: >-
   hashes the listed paths and reports whether a marker for that hash exists; `mode: record` stores
   the marker after the check passed for real. `mode: filter` takes the jobs that already passed out
   of a matrix in the job that plans it. `mode: tree` tells a run after a merge whether a pull
-  request already passed on the whole same tree. The job needs `actions: read` and a checkout.
+  request already passed on the whole same tree, `mode: find` names that run for a job that only
+  takes a result from it. The job needs `actions: read` and a checkout.
 
 inputs:
   mode:
     description: >-
       "check" before the expensive steps, "record" after them, "filter" in the job that plans a
-      matrix, "tree" in the job every other job of a workflow waits for.
+      matrix, "tree" in the job every other job of a workflow waits for, "find" in a job that takes a
+      report or a build from the pull request's run. "find" skips nothing, so it also answers a re-run
+      and a run started by hand.
     required: false
     default: check
   check:
@@ -29,6 +32,13 @@ inputs:
     description: >-
       Text mixed into the key for inputs that are not files in the repository: a digest the caller
       computed, tool versions, the command line (mode check).
+    required: false
+    default: ""
+  caches:
+    description: >-
+      Prefixes of the Actions cache keys that the check fills besides its result, one per line. There
+      is a hit only while the running ref has a cache for each of them, so that an evicted cache is
+      filled again (mode check).
     required: false
     default: ""
   enabled:
@@ -62,7 +72,13 @@ inputs:
   workflow:
     description: >-
       Path of the workflow whose pull request run has to have passed, for example
-      `.github/workflows/ci.yml` (mode tree). Empty means the running workflow.
+      `.github/workflows/ci.yml` (modes tree and find). Empty means the running workflow.
+    required: false
+    default: ""
+  artifact:
+    description: >-
+      Name of an artifact the caller takes from that run. A run that no longer has it is no hit
+      (modes tree and find).
     required: false
     default: ""
   working_directory:
@@ -85,7 +101,7 @@ outputs:
     description: The run that passed, when hit is "true".
     value: ${{ steps.check.outputs.run_url || steps.tree.outputs.run_url }}
   run_id:
-    description: The ID of the pull request run that passed, when hit is "true" (mode tree).
+    description: The ID of the pull request run that passed, when hit is "true" (modes tree and find).
     value: ${{ steps.tree.outputs.run_id }}
   matrix:
     description: The matrix without the entries whose inputs already passed, as one line of JSON (mode filter).
@@ -103,7 +119,7 @@ runs:
   using: composite
   steps:
     - name: Reject an unknown mode
-      if: ${{ inputs.mode != 'check' && inputs.mode != 'record' && inputs.mode != 'filter' && inputs.mode != 'tree' }}
+      if: ${{ inputs.mode != 'check' && inputs.mode != 'record' && inputs.mode != 'filter' && inputs.mode != 'tree' && inputs.mode != 'find' }}
       shell: bash
       env:
         PASSED_MODE: ${{ inputs.mode }}
@@ -118,6 +134,7 @@ runs:
         PASSED_CHECK: ${{ inputs.check }}
         PASSED_PATHS: ${{ inputs.paths }}
         PASSED_EXTRA: ${{ inputs.extra }}
+        PASSED_CACHES: ${{ inputs.caches }}
         PASSED_ENABLED: ${{ inputs.enabled }}
         GH_TOKEN: ${{ inputs.token }}
       run: bash "$GITHUB_ACTION_PATH/passed-before.sh" check
@@ -139,14 +156,16 @@ runs:
 
     - name: Look for a pull request run that passed on the same tree
       id: tree
-      if: ${{ inputs.mode == 'tree' }}
+      if: ${{ inputs.mode == 'tree' || inputs.mode == 'find' }}
       shell: bash
       env:
+        PASSED_MODE: ${{ inputs.mode }}
         PASSED_WORKFLOW: ${{ inputs.workflow }}
+        PASSED_ARTIFACT: ${{ inputs.artifact }}
         PASSED_EXTRA: ${{ inputs.extra }}
         PASSED_ENABLED: ${{ inputs.enabled }}
         GH_TOKEN: ${{ inputs.token }}
-      run: bash "$GITHUB_ACTION_PATH/passed-before.sh" tree
+      run: bash "$GITHUB_ACTION_PATH/passed-before.sh" "$PASSED_MODE"
 
     - name: Prepare the marker
       id: record

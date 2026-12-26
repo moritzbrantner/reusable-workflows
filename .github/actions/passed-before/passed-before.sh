@@ -5,6 +5,7 @@
 #   record  prepares the marker file that the action uploads after the check passed for real
 #   filter  takes the jobs of a matrix that already passed out of it, so they never wait for a runner
 #   tree    tells a run after a merge whether a pull request's run passed on the whole same tree
+#   find    names that run for a job that only takes a result from it and skips nothing
 #
 # The key covers content, not commits: the blobs of the listed paths as git has them, the check's name, the runner
 # platform and any extra text the caller mixes in. A pull request's merge result and the merge commit that follows
@@ -133,6 +134,9 @@ check() {
     echo "passed-before: no earlier pass for $name; the check runs."
     return 0
   fi
+  if ! cached; then
+    return 0
+  fi
   run=${found%% *}
   created=${found#* }
   url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${run}"
@@ -146,6 +150,20 @@ check() {
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     echo "**${PASSED_CHECK}** skipped: the same inputs passed on ${created} in [run ${run}](${url})." >>"$GITHUB_STEP_SUMMARY"
   fi
+}
+
+# Whether this ref still holds a cache for each listed key prefix. The marker of a check that also fills caches
+# outlives them when GitHub evicts one; the check has to run again then.
+cached() {
+  local prefix count
+  while read -r prefix; do
+    [[ -n "$prefix" ]] || continue
+    count=$(request "actions/caches?key=${prefix}&ref=${GITHUB_REF:-}&per_page=1" | jq -r '.total_count') || count=""
+    if [[ ! "$count" =~ ^[1-9][0-9]*$ ]]; then
+      echo "passed-before: no cache '$prefix' was found on ${GITHUB_REF:-this ref}; the check runs."
+      return 1
+    fi
+  done <<<"${PASSED_CACHES:-}"
 }
 
 record() {
@@ -179,8 +197,11 @@ record() {
 # test the merge result and some the branch's head, and the workflow itself comes from the merge result, so there is a
 # key only if both are the same tree, which is the case for a branch that is up to date.
 # A push, or a run that another workflow's end started, gets the answer. Everything else validates in full.
+#
+# `find` asks the same for a job that takes a result from that run, such as a report to publish. Nothing is skipped
+# on its answer, so it also answers a re-run and a run started by hand.
 tree() {
-  local event=${GITHUB_EVENT_NAME:-} workflow=${PASSED_WORKFLOW:-} tree head tested name found run created url
+  local mode=$1 event=${GITHUB_EVENT_NAME:-} workflow=${PASSED_WORKFLOW:-} tree head tested name found run created url
   output key ""
   output hit false
   output run_id ""
@@ -196,7 +217,7 @@ tree() {
   tree=$(git rev-parse --verify --quiet 'HEAD^{tree}') || fail "the job needs a checkout of the repository."
   name=$(PASSED_CHECK="tree $workflow" PASSED_PATHS="" PASSED_EXTRA="$workflow $tree ${PASSED_EXTRA:-}" key)
 
-  if [[ "$event" == pull_request ]]; then
+  if [[ "$mode" == tree && "$event" == pull_request ]]; then
     if [[ "$(git rev-parse HEAD)" != "${GITHUB_SHA:-}" ]]; then
       echo "::warning::passed-before: check out the pull request's merge result (no 'ref') for mode tree; this pass will not be reused."
       return 0
@@ -214,7 +235,7 @@ tree() {
     return 0
   fi
 
-  if [[ "$event" != push && "$event" != workflow_run ]]; then
+  if [[ "$mode" == tree && "$event" != push && "$event" != workflow_run ]]; then
     echo "passed-before: a run started by '$event' validates in full."
     return 0
   fi
@@ -222,7 +243,7 @@ tree() {
     echo "passed-before: lookup is switched off for this run; everything runs."
     return 0
   fi
-  if [[ "${GITHUB_RUN_ATTEMPT:-1}" != "1" ]]; then
+  if [[ "$mode" == tree && "${GITHUB_RUN_ATTEMPT:-1}" != "1" ]]; then
     echo "passed-before: this is a re-run (attempt $GITHUB_RUN_ATTEMPT), so everything runs."
     return 0
   fi
@@ -238,11 +259,19 @@ tree() {
     echo "passed-before: run $run is not a successful pull request run of $workflow; everything runs."
     return 0
   fi
+  if ! holds "$run"; then
+    echo "passed-before: run $run no longer has the artifact '$PASSED_ARTIFACT'; everything runs."
+    return 0
+  fi
   url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${run}"
-  output key "$name"
+  [[ "$mode" == find ]] || output key "$name"
   output hit true
   output run_id "$run"
   output run_url "$url"
+  if [[ "$mode" == find ]]; then
+    echo "passed-before: tree ${tree} passed in a pull request on ${created} (${url})."
+    return 0
+  fi
   echo "::notice::passed-before: tree ${tree} already passed in a pull request on ${created} (${url}); it is not validated again."
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     echo "Not validated again: the same files passed on ${created} in [run ${run}](${url})." >>"$GITHUB_STEP_SUMMARY"
@@ -263,6 +292,15 @@ validated() {
     ((try == 4)) || sleep "${PASSED_WAIT:-10}"
   done
   [[ "$state" == success ]]
+}
+
+# Whether a run still has the artifact the caller takes from it, if it names one.
+holds() {
+  local count
+  [[ -n "${PASSED_ARTIFACT:-}" ]] || return 0
+  count=$(request "actions/runs/$1/artifacts?name=${PASSED_ARTIFACT}" |
+    jq -r '[.artifacts[]? | select(.expired == false)] | length') || return 1
+  [[ "$count" =~ ^[1-9][0-9]*$ ]]
 }
 
 # Takes the jobs whose inputs already passed out of a matrix, before any of them waits for a runner. An entry of
@@ -338,6 +376,6 @@ key) key ;;
 check) check ;;
 record) record ;;
 filter) filter ;;
-tree) tree ;;
-*) fail "mode must be 'check', 'record', 'filter' or 'tree', got '${1:-}'." ;;
+tree | find) tree "$1" ;;
+*) fail "mode must be 'check', 'record', 'filter', 'tree' or 'find', got '${1:-}'." ;;
 esac

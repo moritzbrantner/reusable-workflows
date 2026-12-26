@@ -117,8 +117,8 @@ jobs:
 - **Only a branch that is up to date with its base leaves a pass.** Otherwise the merge result differs from the branch's head, and after the merge everything runs. The checkout needs `fetch-depth: 2` and no `ref`, to compare the two.
 - **Pull requests are always validated in full.** So is a run on a schedule, by hand or again ("Re-run all jobs"), and any run where GitHub does not answer. A pass is valid for 7 days.
 - **`merge-ready` still reports** after the merge and accepts skipped jobs only on a hit, never failed or cancelled ones.
-- **Deployments and publishing** stay outside: do not give them the `if`. Another workflow finds the run to take a result from with `mode: tree` and `workflow: .github/workflows/<file>.yml`; the output is `run_id`. It checks out the commit in question first.
-- **Caches that only `main` writes** go stale when `main` skips. Pull requests cannot replace them for each other. Such a repository also keys what the cache depends on with `mode: check`, stores that pass from full runs on `main`, and sets `enabled` of `mode: tree` to its `hit`.
+- **Deployments and publishing** stay outside: do not give them the `if`. Another workflow finds the run to take a result from with `mode: find` and `workflow: .github/workflows/<file>.yml`; the output is `run_id`, also on a re-run and a run started by hand. It checks out the commit in question first. With `artifact`, a run that no longer has that artifact is no hit; a workflow that publishes a report instead of making it again sets it on `mode: tree` too.
+- **Caches that only `main` writes** go stale when `main` skips. Pull requests cannot replace them for each other. Such a repository also keys what the cache depends on with `mode: check`, stores that pass from full runs on `main`, and sets `enabled` of `mode: tree` to its `hit`. `caches` lists the key prefixes, so that `main` also runs in full after GitHub evicted one.
 
 **One job.** The action lets one job skip its expensive steps when the exact content it reads has already passed:
 

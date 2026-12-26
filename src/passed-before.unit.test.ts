@@ -233,6 +233,41 @@ describe("passed-before action", () => {
     }
   });
 
+  it("is no hit once a cache that the check fills is gone", () => {
+    const name = keyOf();
+    const caches = {
+      PASSED_CACHES: "v0-rust-tests-\nv0-rust-page-\n",
+      GITHUB_REF: "refs/heads/main",
+    };
+    api([{ name }]);
+    const list = readFileSync(join(bin, "curl"), "utf8").split("\n").slice(2).join("\n");
+    /** Answers a question for a cache whose key contains `prefix` with `count`, any other with one. */
+    const counting = (prefix: string, count: string) =>
+      writeFileSync(
+        join(bin, "curl"),
+        `#!/usr/bin/env bash
+echo "$*" >> "${dir}/curl.log"
+case "$*" in
+*actions/caches?key=${prefix}*) echo '{"total_count":${count}}'; exit ;;
+*actions/caches?*) echo '{"total_count":1}'; exit ;;
+esac
+${list}
+`,
+      );
+    counting("v0-rust-page-", "2");
+    expect(run("check", caches).outputs.hit).toBe("true");
+    expect(readFileSync(join(dir, "curl.log"), "utf8")).toContain(
+      "actions/caches?key=v0-rust-page-&ref=refs/heads/main",
+    );
+    for (const count of ["0", "null"]) {
+      counting("v0-rust-page-", count);
+      const result = run("check", caches);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.outputs.hit, count).toBe("false");
+      expect(result.exported).toEqual({});
+    }
+  });
+
   it("prepares a marker after a real pass and leaves the earlier one alone after a skip", () => {
     const name = keyOf();
     const passed = run("record", { PASSED_KEY: name, GITHUB_RUN_ID: "31", GITHUB_SHA: "abc" });
@@ -411,6 +446,10 @@ describe("passed-before tree", () => {
     writeFileSync(
       join(bin, "curl"),
       `#!/usr/bin/env bash
+if [[ "$*" == */actions/runs/51/artifacts* ]]; then
+  cat "${dir}/artifacts"
+  exit
+fi
 if [[ "$*" == */actions/runs/51* ]]; then
   echo asked >> "${dir}/runs.log"
   cat "${dir}/run-$(wc -l < "${dir}/runs.log" | tr -d ' ')"
@@ -425,8 +464,8 @@ ${list}
   const revision = (name = "HEAD") =>
     spawnSync("git", ["rev-parse", name], { cwd: repo, encoding: "utf8" }).stdout.trim();
 
-  const tree = (env: Record<string, string> = {}) =>
-    run("tree", {
+  const tree = (env: Record<string, string> = {}, mode = "tree") =>
+    run(mode, {
       PASSED_CHECK: "",
       PASSED_PATHS: "",
       PASSED_WAIT: "0",
@@ -529,6 +568,42 @@ ${list}
     const result = tree();
     expect(result.status, result.stderr).toBe(0);
     expect(result.outputs.hit).toBe("false");
+  });
+
+  it("finds that run for a job that takes a result from it, on any event and on a re-run", () => {
+    const key = squashMerged();
+    const cases: Record<string, string>[] = [
+      { GITHUB_EVENT_NAME: "push" },
+      { GITHUB_EVENT_NAME: "workflow_dispatch" },
+      { GITHUB_RUN_ATTEMPT: "2" },
+    ];
+    for (const env of cases) {
+      markerFrom(key, [passedRun]);
+      const result = tree(env, "find");
+      expect(result.status, result.stderr).toBe(0);
+      // Without a key: this answer must not stand for a validated run.
+      expect(result.outputs, JSON.stringify(env)).toEqual({
+        key: "",
+        hit: "true",
+        run_id: "51",
+        run_url: "https://github.com/owner/repo/actions/runs/51",
+      });
+    }
+    markerFrom(key, [{ ...passedRun, conclusion: "failure" }]);
+    expect(tree({}, "find").outputs.hit).toBe("false");
+  });
+
+  it.each(["tree", "find"])("mode %s wants a named artifact to be there still", (mode) => {
+    const key = squashMerged();
+    const hit = (artifacts: unknown) => {
+      writeFileSync(join(dir, "artifacts"), JSON.stringify(artifacts));
+      markerFrom(key, [passedRun]);
+      return tree({ PASSED_ARTIFACT: "oracle-report" }, mode).outputs.hit;
+    };
+    expect(hit({ artifacts: [{ name: "oracle-report", expired: false }] })).toBe("true");
+    expect(hit({ artifacts: [{ name: "oracle-report", expired: true }] })).toBe("false");
+    expect(hit({ artifacts: [] })).toBe("false");
+    expect(hit("not an answer")).toBe("false");
   });
 
   it("gives a pull request no answer, and a key only if its head has the tree of its merge result", () => {
