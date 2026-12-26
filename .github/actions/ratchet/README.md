@@ -35,6 +35,22 @@ merge-ready:
 
 `tests` names each suite and the file names of its reports. Reports of shards add up. A suite without a report fails, also on the first run.
 
+**Before you adopt it:**
+
+- **Compare the repository's test files with the suites you list.** A suite that nobody lists stays invisible.
+- **Write reports outside every folder that CI restores from a cache**, such as `target/`. Otherwise the report of an earlier run is still there when the tests stop running, and counts as this run's. A report that gives its time, as those of Bun, Vitest, Playwright and cargo-nextest do, is refused when it is older than the run. The rule also covers the others.
+- **Let cargo-nextest list ignored tests**, which it does not do by default. This needs version 0.9.143 or later:
+
+  ```toml
+  # .config/nextest.toml
+  [store]
+  dir = "test-reports/nextest" # Not in target/, which CI restores from a cache.
+
+  [profile.ci.junit]
+  path = "rust.xml"
+  report-skipped = "ignored" # Otherwise an ignored test is in no number.
+  ```
+
 `if: ${{ !cancelled() }}` keeps the verdict visible when `merge-ready` has already failed, for example on a flaky test in another suite. Without it GitHub skips this step, and a suite that vanished in the same run stays unnoticed until the other failure is repaired.
 
 Run it on pull requests and on the default branch. Where a branch must be up to date before it merges, pull requests alone are enough.
@@ -81,12 +97,16 @@ Skips that depend on the browser project or the platform are fine, because the s
 
 One runner moves the number itself: after a failure, Playwright lists the tests it did not reach in a serial group as skipped. So a rise beside failed tests asks to repair those, not to declare anything.
 
-By default cargo-nextest does not list ignored tests in its report. For Rust, `skipped` stays 0, and only the passed tests show an `#[ignore]`.
+Without `report-skipped = "ignored"`, cargo-nextest leaves `#[ignore]` tests out of its report, and the ratchet cannot tell. With it, every shard lists all of them, so the ratchet counts each one once, and not at all if a second run of the suite, such as one with `--run-ignored only`, ran it. A repository that already has ignored tests declares them once, in the change that adds the setting:
+
+```json
+{ "metric": "skipped.rust", "by": 3, "reason": "cargo-nextest now lists the ignored tests." }
+```
 
 ## When something else failed
 
 - **Tests failed:** they ran, so they are not missing. The table names them in a column of their own, and the message asks to repair them, not to declare a lower number.
-- **A suite left no result:** it is listed as `no result` beside the verdicts of the other suites.
+- **A suite left no result, or one from an earlier run:** it is listed as `no result` beside the verdicts of the other suites.
 - **The run has any failure:** its numbers are not stored, so nothing later is compared with an incomplete run.
 
 ## How it finds the earlier number
@@ -105,7 +125,7 @@ It counts; it does not compare names. Removing one test and adding another leave
 
 ## Cost
 
-No extra job. The step downloads the reports, asks GitHub once or twice and stores one small file. Each test job uploads its report.
+No extra job. The step downloads the reports, asks GitHub two or three times and stores one small file. Each test job uploads its report.
 
 ## Another number later
 

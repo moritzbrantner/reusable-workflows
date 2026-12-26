@@ -25,6 +25,7 @@ import subprocess
 import sys
 import time
 import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -33,6 +34,8 @@ SCHEMA = "ratchet/v2"
 READABLE = {"ratchet/v1", SCHEMA}
 # How many commits on the default branch are searched for a stored number.
 WINDOW = 50
+# How far the clocks of a runner and of GitHub may differ.
+CLOCKS = timedelta(minutes=1)
 
 
 class Failure(Exception):
@@ -87,22 +90,56 @@ def selection(text, known):
 def count(suite, files):
     """How many tests of a suite passed, were skipped, and failed."""
     passed = skipped = failed = 0
+    # Every shard of cargo-nextest lists all ignored tests, and a second run may be there to run just these. So an
+    # ignored test counts once, and only if it ran nowhere.
+    ran, ignored = set(), set()
     for file in files:
         try:
             root = ElementTree.parse(file).getroot()
         except ElementTree.ParseError as error:
             raise Failure(f"tests.{suite}: {file.name} is not a JUnit report ({error}).") from error
+        nextest = root.get("name") == "nextest-run"
         for case in root.iter("testcase"):
+            if nextest:
+                off = case.find("skipped") is not None
+                (ignored if off else ran).add((case.get("classname"), case.get("name")))
+                if off:
+                    continue
             if case.find("failure") is not None or case.find("error") is not None:
                 failed += 1
             elif case.find("skipped") is not None:
                 skipped += 1
             else:
                 passed += 1
+    skipped += len(ignored - ran)
     if passed == 0:
         also = f"; {failed} failed" if failed else ""
         raise Failure(f"tests.{suite}: the report has no test that ran and passed{also}.")
     return passed, skipped, failed
+
+
+def written(files):
+    """When the oldest of these reports was written, as far as the runners say so, or None."""
+    oldest = None
+    for file in files:
+        times = []
+        for element in ElementTree.parse(file).getroot().iter():
+            if element.tag in ("testsuites", "testsuite") and element.get("timestamp"):
+                try:
+                    moment = datetime.fromisoformat(element.get("timestamp"))
+                except ValueError:
+                    continue
+                # Runners use UTC, so a time without a zone is in UTC.
+                times.append(moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc))
+        if times:
+            oldest = min(filter(None, (oldest, max(times))))
+    return oldest
+
+
+def created():
+    """When this run was created. A repeated attempt keeps the reports, and this time, of the first."""
+    run = json.loads(github(f"actions/runs/{os.environ['GITHUB_RUN_ID']}"))
+    return datetime.fromisoformat(run["created_at"])
 
 
 def stored(tree):
@@ -259,7 +296,7 @@ def main():
     reports = Path(os.environ["RATCHET_REPORTS"])
     patterns = suites(os.environ["RATCHET_TESTS"])
     selected = selection(os.environ.get("RATCHET_SELECTED", ""), patterns)
-    counts, unselected, unread, failures = {}, set(), set(), []
+    counts, ages, unselected, unread, failures = {}, {}, set(), set(), []
     for suite, pattern in patterns.items():
         files = sorted(reports.rglob(pattern))
         if not files and not selected.get(suite, True):
@@ -271,6 +308,7 @@ def main():
                     f"tests.{suite}: no report matches '{pattern}'. The suite did not run, or left no report."
                 )
             counts[suite] = count(suite, files)
+            ages[suite] = written(files)
         except Failure as failure:
             unread.add(suite)
             failures.append(str(failure))
@@ -278,8 +316,17 @@ def main():
     try:
         base, before = earlier()
         steps = lowered(base) if base else {}
+        began = created()
     except Failure as failure:
         raise Failure("\n".join([*failures, str(failure)])) from failure
+    for suite, age in ages.items():
+        if age and age < began - CLOCKS:
+            del counts[suite]
+            unread.add(suite)
+            failures.append(
+                f"tests.{suite}: a report was written at {age:%Y-%m-%d %H:%M} UTC, before this run was created."
+                " It is left over from an earlier run, probably from a cache. Write reports outside cached folders."
+            )
     if before is None:
         print("::warning::ratchet: no earlier numbers for this branch, so only a suite without a result can fail.")
         before = {}
