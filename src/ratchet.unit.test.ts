@@ -47,15 +47,17 @@ const declaration = (
   metric = "tests.unit",
 ) => JSON.stringify({ metric, by, reason });
 
-/** The numbers a run stored for the tree of a revision. */
-function store(revision: string, tests: Record<string, number>, { head = REPOSITORY_ID } = {}) {
+type Metric = { value: number; run?: string; unit?: string; direction?: string };
+
+/** What a run stored for the tree of a revision. */
+function save(
+  revision: string,
+  metrics: Record<string, Metric>,
+  { schema = "ratchet/v2", head = REPOSITORY_ID } = {},
+) {
   const tree = treeOf(revision);
-  const metrics = Object.entries(tests).map(([suite, value]) => [
-    `tests.${suite}`,
-    { value, unit: "tests", direction: "higher" },
-  ]);
-  const record = { schema: "ratchet/v1", metrics: Object.fromEntries(metrics) };
-  writeFileSync(join(dir, "ratchet.json"), JSON.stringify(record));
+  writeFileSync(join(dir, "ratchet.json"), JSON.stringify({ schema, run: "11", metrics }));
+  rmSync(join(dir, `zip-${tree}`), { force: true });
   command("python3", ["-m", "zipfile", "-c", `zip-${tree}`, "ratchet.json"], dir);
   const artifact = {
     id: tree,
@@ -67,7 +69,17 @@ function store(revision: string, tests: Record<string, number>, { head = REPOSIT
   writeFileSync(join(dir, `list-ratchet-${tree}`), JSON.stringify({ artifacts: [artifact] }));
 }
 
+/** Numbers as the first version stored them, which knew no skipped tests. */
+function store(revision: string, tests: Record<string, number>, { head = REPOSITORY_ID } = {}) {
+  const metrics = Object.entries(tests).map(([suite, value]) => [`tests.${suite}`, { value }]);
+  save(revision, Object.fromEntries(metrics), { schema: "ratchet/v1", head });
+}
+
+const numbers = (stored: Record<string, Metric>) =>
+  Object.fromEntries(Object.entries(stored).map(([metric, { value }]) => [metric, value]));
+
 const FAILED = '<testcase name="x"><failure/></testcase>';
+const SKIPPED = '<testcase name="off"><skipped/></testcase>';
 
 /** A JUnit report in the artifact of one job. */
 function report(name: string, passed: number, others = "") {
@@ -79,7 +91,7 @@ function report(name: string, passed: number, others = "") {
   );
 }
 
-function ratchet(tests = "unit: unit*.xml", job = "success") {
+function ratchet(tests = "unit: unit*.xml", { job = "success", selected = "" } = {}) {
   const output = join(dir, "output");
   writeFileSync(output, "");
   const result = spawnSync("python3", [join(directory, "ratchet.py")], {
@@ -92,9 +104,11 @@ function ratchet(tests = "unit: unit*.xml", job = "success") {
       GITHUB_OUTPUT: output,
       GITHUB_REPOSITORY: "owner/repo",
       GITHUB_REPOSITORY_ID: String(REPOSITORY_ID),
+      GITHUB_RUN_ID: "22",
       RATCHET_CHECKOUT: ".",
       RATCHET_JOB: job,
       RATCHET_REPORTS: reports,
+      RATCHET_SELECTED: selected,
       RATCHET_TESTS: tests,
       RATCHET_WAIT: "0",
     },
@@ -150,7 +164,8 @@ describe("ratchet action", () => {
     expect(result.log).toContain("| tests.unit | 5 | 5 | 0 | ok |");
     expect(result.output).toContain(`name=ratchet-${treeOf("HEAD")}\n`);
     expect(result.stored).toEqual({
-      "tests.unit": { value: 5, unit: "tests", direction: "higher" },
+      "tests.unit": { value: 5, run: "22", unit: "tests", direction: "higher" },
+      "skipped.unit": { value: 0, run: "22", unit: "tests", direction: "lower" },
     });
   });
 
@@ -179,7 +194,7 @@ describe("ratchet action", () => {
 
   it("does not count tests that were skipped", () => {
     store("HEAD^", { unit: 5 });
-    report("unit", 4, '<testcase name="off"><skipped/></testcase>');
+    report("unit", 4, SKIPPED);
     expect(ratchet().log).toContain('"by": 1');
   });
 
@@ -205,16 +220,16 @@ describe("ratchet action", () => {
   it("reports a missing suite beside a failed one, with or without an earlier number", () => {
     const tests = "unit: unit*.xml\nbrowser: browser*.xml";
     report("unit", 3, FAILED);
-    const first = ratchet(tests, "failure");
+    const first = ratchet(tests, { job: "failure" });
     expect(first.status).toBe(1);
     expect(first.log).toContain("Ratchet: failed");
-    expect(first.log).toContain("| tests.browser | - | - | 0 | **no result** |");
+    expect(first.log).toContain("| tests.browser | - | - | | **no result** |");
     expect(first.log).toContain("::error::ratchet: tests.browser: no report matches");
 
     store("HEAD^", { unit: 4, browser: 9 });
-    const later = ratchet(tests, "failure");
+    const later = ratchet(tests, { job: "failure" });
     expect(later.status).toBe(1);
-    expect(later.log).toContain("| tests.browser | 9 | - | 0 | **no result** |");
+    expect(later.log).toContain("| tests.browser | 9 | - | | **no result** |");
     expect(later.log).toContain("| tests.unit | 4 | 3 | 1 | **tests failed** |");
   });
 
@@ -222,7 +237,7 @@ describe("ratchet action", () => {
     report("unit", 5, FAILED);
     const failedTest = ratchet();
     report("unit", 5);
-    for (const result of [failedTest, ratchet(undefined, "failure")]) {
+    for (const result of [failedTest, ratchet(undefined, { job: "failure" })]) {
       expect(result.status, result.log).toBe(0);
       expect(result.log).toContain("its numbers are not stored");
       expect(result.output).toBe("");
@@ -239,7 +254,7 @@ describe("ratchet action", () => {
     const result = ratchet();
     expect(result.status, result.log).toBe(0);
     expect(result.log).toContain(
-      "lowered: The legacy canvas is gone. (.ratchet/legacy-canvas.json)",
+      "declared: The legacy canvas is gone. (.ratchet/legacy-canvas.json)",
     );
     expect(result.stored["tests.unit"].value).toBe(3);
 
@@ -351,6 +366,7 @@ describe("ratchet action", () => {
   it("stores under the names the script looks for", () => {
     const action = parse(readFileSync(join(directory, "action.yml"), "utf8"));
     const [checkout, , compare, upload] = action.runs.steps;
+    expect(compare.env.RATCHET_SELECTED).toBe("${{ inputs.selected }}");
     expect(compare.env.RATCHET_JOB).toBe("${{ job.status }}");
     expect(upload.if).toBe("${{ steps.compare.outputs.name != '' }}");
     // One more commit than the script searches: the first is the change itself.
@@ -359,5 +375,184 @@ describe("ratchet action", () => {
     );
     expect(upload.with.name).toBe(`\${{ steps.${compare.id}.outputs.name }}`);
     expect(upload.with.path).toBe(`\${{ steps.${compare.id}.outputs.path }}`);
+  });
+});
+
+describe("skipped tests", () => {
+  const before = { "tests.unit": { value: 5 }, "skipped.unit": { value: 2 } };
+
+  it("passes on an equal number and shows both numbers", () => {
+    save("HEAD^", before);
+    report("unit", 5, SKIPPED.repeat(2));
+    const result = ratchet();
+    expect(result.status, result.log).toBe(0);
+    expect(result.log).toContain("| tests.unit | 5 | 5 | 0 | ok |");
+    expect(result.log).toContain("| skipped.unit | 2 | 2 |  | ok |");
+  });
+
+  it("tightens by itself: a lower number is what the next change is compared with", () => {
+    save("HEAD^", before);
+    report("unit", 6, SKIPPED);
+    const lower = ratchet();
+    expect(lower.status, lower.log).toBe(0);
+    save("HEAD", lower.stored);
+    commit({ "a.ts": "the next change" });
+    report("unit", 6, SKIPPED.repeat(2));
+    const next = ratchet();
+    expect(next.status).toBe(1);
+    expect(next.log).toContain("| skipped.unit | 1 | 2 |  | **too many** |");
+  });
+
+  it("fails on a higher number, also when added tests hide the missing ones", () => {
+    save("HEAD^", before);
+    report("unit", 5, SKIPPED.repeat(3));
+    const result = ratchet();
+    expect(result.status).toBe(1);
+    expect(result.log).toContain("::error::ratchet: skipped.unit: 3 tests were skipped, but 2");
+    expect(result.log).toContain('{"metric": "skipped.unit", "by": 1, "reason": "..."}');
+    expect(result.stored).toBeUndefined();
+  });
+
+  it("needs one declaration for a test that is switched off", () => {
+    save("HEAD^", before);
+    report("unit", 4, SKIPPED.repeat(3));
+    const undeclared = ratchet();
+    expect(undeclared.status).toBe(1);
+    expect(undeclared.log).toContain("**now skipped**");
+    expect(undeclared.log.match(/::error::/g)).toHaveLength(1);
+
+    commit({ ".ratchet/slow.json": declaration(1, "Waits for the new runner.", "skipped.unit") });
+    const declared = ratchet();
+    expect(declared.status, declared.log).toBe(0);
+    expect(declared.log.match(/declared: Waits for the new runner\./g)).toHaveLength(2);
+    expect(numbers(declared.stored)).toEqual({ "tests.unit": 4, "skipped.unit": 3 });
+  });
+
+  it("does not let a declared skip cover a test that was removed", () => {
+    save("HEAD^", before);
+    commit({ ".ratchet/slow.json": declaration(1, "Waits for the new runner.", "skipped.unit") });
+    report("unit", 4, SKIPPED.repeat(2));
+    const result = ratchet();
+    expect(result.status).toBe(1);
+    expect(result.log).toContain('{"metric": "tests.unit", "by": 1, "reason": "..."}');
+  });
+
+  it("asks to repair failed tests first, because tests behind them can be listed as skipped", () => {
+    save("HEAD^", before);
+    report("unit", 3, FAILED + SKIPPED.repeat(3));
+    const result = ratchet();
+    expect(result.status).toBe(1);
+    expect(result.log).toContain("repair these first");
+    expect(result.log).not.toContain(".ratchet/<name>.json");
+  });
+
+  it("starts the number where main has only stored the passed tests", () => {
+    store("HEAD^", { unit: 5 });
+    report("unit", 5, SKIPPED);
+    const result = ratchet();
+    expect(result.status, result.log).toBe(0);
+    expect(result.log).toContain("| skipped.unit | - | 1 |  | new |");
+    expect(numbers(result.stored)).toEqual({ "tests.unit": 5, "skipped.unit": 1 });
+  });
+});
+
+describe("suites that the workflow leaves out", () => {
+  const tests = "unit: unit*.xml\nbrowser: browser*.xml";
+  const before = {
+    "tests.unit": { value: 5, run: "10" },
+    "skipped.unit": { value: 0, run: "10" },
+    "tests.browser": { value: 9, run: "10" },
+    "skipped.browser": { value: 2, run: "10" },
+  };
+
+  it("keeps the numbers of a suite that the workflow did not select", () => {
+    save("HEAD^", before);
+    report("unit", 6);
+    const result = ratchet(tests, { selected: "browser: false" });
+    expect(result.status, result.log).toBe(0);
+    expect(result.log).toContain("| tests.browser | 9 | - | | not selected, keeps 9 of run 10 |");
+    expect(result.stored["tests.browser"]).toMatchObject({ value: 9, run: "10" });
+    expect(result.stored["skipped.browser"]).toMatchObject({ value: 2, run: "10" });
+    expect(result.stored["tests.unit"]).toMatchObject({ value: 6, run: "22" });
+  });
+
+  it.each([
+    ["was selected", "browser: true"],
+    ["has no selection", ""],
+  ])("fails when a suite that %s leaves no report", (_, selected) => {
+    save("HEAD^", before);
+    report("unit", 5);
+    const result = ratchet(tests, { selected });
+    expect(result.status).toBe(1);
+    expect(result.log).toContain("tests.browser: no report matches 'browser*.xml'");
+  });
+
+  it.each(["browser:", "browser: skipped", "browsers: false", "browser: false\nbrowser: false"])(
+    "refuses %j as a selection",
+    (selected) => {
+      save("HEAD^", before);
+      report("unit", 5);
+      const result = ratchet(tests, { selected });
+      expect(result.status).toBe(1);
+      expect(result.log).toContain("::error::ratchet: selected: ");
+    },
+  );
+
+  it("fails when a suite ran nothing, whatever the selection says", () => {
+    save("HEAD^", before);
+    report("unit", 5);
+    report("browser", 0);
+    const result = ratchet(tests, { selected: "browser: false" });
+    expect(result.status).toBe(1);
+    expect(result.log).toContain("tests.browser: the report has no test that ran and passed");
+  });
+
+  it("compares a suite left out in the pull request when main runs it on the same tree", () => {
+    save("HEAD^", before);
+    report("unit", 5);
+    const pullRequest = ratchet(tests, { selected: "browser: false" });
+    save("HEAD", pullRequest.stored);
+
+    report("browser", 8, SKIPPED.repeat(2));
+    expect(ratchet(tests, { selected: "browser: true" }).status).toBe(1);
+
+    report("browser", 11, SKIPPED);
+    const main = ratchet(tests, { selected: "browser: true" });
+    expect(main.status, main.log).toBe(0);
+    expect(main.stored["tests.browser"]).toMatchObject({ value: 11, run: "22" });
+  });
+
+  it("compares a suite with the numbers it kept when a later change runs it", () => {
+    save("HEAD^", before);
+    report("unit", 5);
+    save("HEAD", ratchet(tests, { selected: "browser: false" }).stored);
+    commit({ "a.ts": "the next change" });
+    report("browser", 8, SKIPPED.repeat(2));
+    const next = ratchet(tests, { selected: "browser: true" });
+    expect(next.status).toBe(1);
+    expect(next.log).toContain("tests.browser: 8 tests passed, but 9");
+  });
+
+  it("remembers a step that is declared while the suite is left out", () => {
+    save("HEAD^", before);
+    commit({
+      ".ratchet/slow.json": declaration(1, "Waits for the new runner.", "skipped.browser"),
+    });
+    report("unit", 5);
+    const declared = ratchet(tests, { selected: "browser: false" });
+    expect(numbers(declared.stored)).toMatchObject({ "tests.browser": 8, "skipped.browser": 3 });
+    save("HEAD", declared.stored);
+    commit({ "a.ts": "the next change" });
+    report("browser", 8, SKIPPED.repeat(3));
+    const next = ratchet(tests, { selected: "browser: true" });
+    expect(next.status, next.log).toBe(0);
+  });
+
+  it("has nothing to keep for a suite that never ran", () => {
+    report("unit", 5);
+    const result = ratchet(tests, { selected: "browser: false" });
+    expect(result.status, result.log).toBe(0);
+    expect(result.log).toContain("| tests.browser | - | - | | not selected, no number yet |");
+    expect(result.stored).not.toHaveProperty("tests.browser");
   });
 });

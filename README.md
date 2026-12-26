@@ -187,7 +187,7 @@ tests:
 
 ### Ratchets
 
-`.github/actions/ratchet` fails a pull request in which fewer tests ran and passed than on the default branch. It is one step after `merge-ready`, tightens by itself and has one deliberate way back. See [its README](.github/actions/ratchet/README.md).
+`.github/actions/ratchet` fails a pull request in which fewer tests ran and passed, or more were skipped, than on the default branch. It is one step after `merge-ready`, tightens by itself and has one deliberate way back. See [its README](.github/actions/ratchet/README.md).
 
 ### Canonical profile composition
 
