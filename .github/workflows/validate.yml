@@ -54,9 +54,10 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request ends the run of the one before. A run that has started on main finishes.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validation-scope:
