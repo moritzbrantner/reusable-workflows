@@ -6,11 +6,11 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-interface Step {
+type Step = {
   id?: string;
   run?: string;
   env?: Record<string, string>;
-}
+};
 
 const root = resolve(import.meta.dirname, "..");
 const load = (path: string) => parse(readFileSync(join(root, path), "utf8"));
