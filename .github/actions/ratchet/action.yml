@@ -1,7 +1,8 @@
 name: Ratchet
 description: >-
   Fail when fewer tests ran and passed than on the default branch. The numbers come from the run's
-  JUnit reports and tighten by themselves. Runs as a step after `merge-ready`; the job needs
+  JUnit reports and tighten by themselves. Runs as a step after `merge-ready`, with
+  `if: !cancelled()` so that its verdict also shows when that one failed; the job needs
   `actions: read` and `contents: read`.
 
 inputs:
@@ -42,10 +43,12 @@ runs:
         RATCHET_TESTS: ${{ inputs.tests }}
         RATCHET_REPORTS: ${{ runner.temp }}/ratchet-reports
         RATCHET_CHECKOUT: .ratchet-checkout
+        RATCHET_JOB: ${{ job.status }}
         GH_TOKEN: ${{ inputs.token }}
       run: python3 "$GITHUB_ACTION_PATH/ratchet.py"
 
     - name: Store the numbers of this tree
+      if: ${{ steps.compare.outputs.name != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: ${{ steps.compare.outputs.name }}

@@ -67,6 +67,8 @@ function store(revision: string, tests: Record<string, number>, { head = REPOSIT
   writeFileSync(join(dir, `list-ratchet-${tree}`), JSON.stringify({ artifacts: [artifact] }));
 }
 
+const FAILED = '<testcase name="x"><failure/></testcase>';
+
 /** A JUnit report in the artifact of one job. */
 function report(name: string, passed: number, others = "") {
   const cases = Array.from({ length: passed }, (_, index) => `<testcase name="t${index}"/>`);
@@ -77,7 +79,7 @@ function report(name: string, passed: number, others = "") {
   );
 }
 
-function ratchet(tests = "unit: unit*.xml") {
+function ratchet(tests = "unit: unit*.xml", job = "success") {
   const output = join(dir, "output");
   writeFileSync(output, "");
   const result = spawnSync("python3", [join(directory, "ratchet.py")], {
@@ -91,6 +93,7 @@ function ratchet(tests = "unit: unit*.xml") {
       GITHUB_REPOSITORY: "owner/repo",
       GITHUB_REPOSITORY_ID: String(REPOSITORY_ID),
       RATCHET_CHECKOUT: ".",
+      RATCHET_JOB: job,
       RATCHET_REPORTS: reports,
       RATCHET_TESTS: tests,
       RATCHET_WAIT: "0",
@@ -144,7 +147,7 @@ describe("ratchet action", () => {
     report("unit", 5);
     const result = ratchet();
     expect(result.status, result.log).toBe(0);
-    expect(result.log).toContain("| tests.unit | 5 | 5 | ok |");
+    expect(result.log).toContain("| tests.unit | 5 | 5 | 0 | ok |");
     expect(result.output).toContain(`name=ratchet-${treeOf("HEAD")}\n`);
     expect(result.stored).toEqual({
       "tests.unit": { value: 5, unit: "tests", direction: "higher" },
@@ -174,14 +177,57 @@ describe("ratchet action", () => {
     expect(result.stored).toBeUndefined();
   });
 
-  it("does not count tests that were skipped or failed", () => {
+  it("does not count tests that were skipped", () => {
     store("HEAD^", { unit: 5 });
-    report(
-      "unit",
-      4,
-      '<testcase name="off"><skipped/></testcase><testcase name="x"><failure/></testcase>',
-    );
-    expect(ratchet().status).toBe(1);
+    report("unit", 4, '<testcase name="off"><skipped/></testcase>');
+    expect(ratchet().log).toContain('"by": 1');
+  });
+
+  it("names failed tests as failed, and asks for no declaration", () => {
+    store("HEAD^", { unit: 5 });
+    report("unit", 3, FAILED + FAILED);
+    const result = ratchet();
+    expect(result.status).toBe(1);
+    expect(result.log).toContain("| tests.unit | 5 | 3 | 2 | **tests failed** |");
+    expect(result.log).toContain("because 2 failed. None is missing");
+    expect(result.log).not.toContain(".ratchet/<name>.json");
+  });
+
+  it("still sees missing tests beside failed ones, and asks to declare only those", () => {
+    store("HEAD^", { unit: 9 });
+    report("unit", 3, FAILED + FAILED);
+    const result = ratchet();
+    expect(result.status).toBe(1);
+    expect(result.log).toContain("2 failed and the others did not run");
+    expect(result.log).toContain('"by": 4');
+  });
+
+  it("reports a missing suite beside a failed one, with or without an earlier number", () => {
+    const tests = "unit: unit*.xml\nbrowser: browser*.xml";
+    report("unit", 3, FAILED);
+    const first = ratchet(tests, "failure");
+    expect(first.status).toBe(1);
+    expect(first.log).toContain("Ratchet: failed");
+    expect(first.log).toContain("| tests.browser | - | - | 0 | **no result** |");
+    expect(first.log).toContain("::error::ratchet: tests.browser: no report matches");
+
+    store("HEAD^", { unit: 4, browser: 9 });
+    const later = ratchet(tests, "failure");
+    expect(later.status).toBe(1);
+    expect(later.log).toContain("| tests.browser | 9 | - | 0 | **no result** |");
+    expect(later.log).toContain("| tests.unit | 4 | 3 | 1 | **tests failed** |");
+  });
+
+  it("stores nothing from a run with a failure, in its tests or elsewhere in the job", () => {
+    report("unit", 5, FAILED);
+    const failedTest = ratchet();
+    report("unit", 5);
+    for (const result of [failedTest, ratchet(undefined, "failure")]) {
+      expect(result.status, result.log).toBe(0);
+      expect(result.log).toContain("its numbers are not stored");
+      expect(result.output).toBe("");
+      expect(result.stored).toBeUndefined();
+    }
   });
 
   it("passes on a lower number that the change declares with a reason", () => {
@@ -290,9 +336,10 @@ describe("ratchet action", () => {
   it("fails when GitHub does not answer, because a drop would go unnoticed", () => {
     report("unit", 5);
     writeFileSync(join(dir, "down"), "");
-    const result = ratchet();
+    const result = ratchet("unit: unit*.xml\nbrowser: browser*.xml");
     expect(result.status).toBe(1);
     expect(result.log).toContain("HTTP 502");
+    expect(result.log).toContain("tests.browser: no report matches");
   });
 
   it("refuses a list of suites it cannot read", () => {
@@ -304,6 +351,8 @@ describe("ratchet action", () => {
   it("stores under the names the script looks for", () => {
     const action = parse(readFileSync(join(directory, "action.yml"), "utf8"));
     const [checkout, , compare, upload] = action.runs.steps;
+    expect(compare.env.RATCHET_JOB).toBe("${{ job.status }}");
+    expect(upload.if).toBe("${{ steps.compare.outputs.name != '' }}");
     // One more commit than the script searches: the first is the change itself.
     expect(readFileSync(join(directory, "ratchet.py"), "utf8")).toContain(
       `WINDOW = ${checkout.with["fetch-depth"] - 1}\n`,

@@ -7,6 +7,9 @@ Every run that passes stores its numbers under the Git tree it checked out. The 
 the nearest commit before this one on the default branch, whichever run stored it: a pull request's run on the same
 tree counts, so nothing is missing where `main` skips what the pull request validated.
 
+It gives its verdict also when the job has already failed for another reason, but only a run without failures stores its
+numbers. Tests that failed did run, so they are named as failed and never as missing.
+
 A number is lowered on purpose by a file that the change adds, `.ratchet/<name>.json`:
     {"metric": "tests.browser", "by": 12, "reason": "The legacy canvas and its tests are gone."}
 """
@@ -61,22 +64,26 @@ def suites(text):
     return found
 
 
-def passed_tests(suite, pattern, reports):
+def count(suite, pattern, reports):
+    """How many tests of a suite passed, and how many failed."""
     files = sorted(reports.rglob(pattern))
     if not files:
         raise Failure(f"tests.{suite}: no report matches '{pattern}'. The suite did not run, or left no report.")
-    passed = 0
+    passed = failed = 0
     for file in files:
         try:
             root = ElementTree.parse(file).getroot()
         except ElementTree.ParseError as error:
             raise Failure(f"tests.{suite}: {file.name} is not a JUnit report ({error}).") from error
         for case in root.iter("testcase"):
-            if all(case.find(tag) is None for tag in ("skipped", "failure", "error")):
+            if case.find("failure") is not None or case.find("error") is not None:
+                failed += 1
+            elif case.find("skipped") is None:
                 passed += 1
     if passed == 0:
-        raise Failure(f"tests.{suite}: the report has no test that ran and passed.")
-    return passed
+        also = f"; {failed} failed" if failed else ""
+        raise Failure(f"tests.{suite}: the report has no test that ran and passed{also}.")
+    return passed, failed
 
 
 def stored(tree):
@@ -130,54 +137,77 @@ def lowered(since):
     return steps
 
 
-def compare(now, base, before, steps):
-    """One table row per metric, and what is wrong."""
+def compare(now, failed, unread, base, before, steps):
+    """One table row per metric, and what is wrong with the numbers that could be read."""
     rows, failures = [], []
-    for metric in sorted(now.keys() | before.keys()):
-        value, old = now.get(metric, 0), before.get(metric)
+    for metric in sorted(now.keys() | unread | before.keys()):
+        value, old, broken = now.get(metric, 0), before.get(metric), failed.get(metric, 0)
         allowed = sum(by for by, _, _ in steps.get(metric, []))
-        if old is None:
+        if metric in unread:
+            value, verdict = "-", "**no result**"
+        elif old is None:
             verdict = "new"
         elif value >= old:
             verdict = "ok"
         elif value >= old - allowed:
             verdict = "lowered: " + "; ".join(f"{reason} ({file})" for _, reason, file in steps[metric])
+        elif value + broken >= old - allowed:
+            verdict = "**tests failed**"
+            failures.append(
+                f"{metric}: {value} tests passed, but {old} on the default branch ({base[:9]}), because {broken} failed."
+                " None is missing, so repair these instead of declaring a lower number."
+            )
         else:
             verdict = "**too low**"
-            example = json.dumps({"metric": metric, "by": old - value, "reason": "..."})
+            example = json.dumps({"metric": metric, "by": old - value - broken, "reason": "..."})
             failures.append(
                 f"{metric}: {value} tests passed, but {old} on the default branch ({base[:9]})"
+                + (f"; {broken} failed and the others did not run" if broken else "")
                 + (f", and only {allowed} fewer are declared" if allowed else "")
                 + f". If that is on purpose, add .ratchet/<name>.json with {example}."
             )
-        rows.append(f"| {metric} | {'-' if old is None else old} | {value} | {verdict} |")
+        rows.append(f"| {metric} | {'-' if old is None else old} | {value} | {broken} | {verdict} |")
     return rows, failures
+
+
+def report(rows, failures):
+    table = ["| Number | Before | Now | Failed | |", "| --- | ---: | ---: | ---: | --- |", *rows]
+    text = "\n".join([f"Ratchet: {'failed' if failures else 'passed'}", "", *table])
+    print(text)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a") as file:
+            file.write("\n".join([text, "", *(f"- {failure}" for failure in failures)]) + "\n")
 
 
 def main():
     os.chdir(os.environ["RATCHET_CHECKOUT"])
     reports = Path(os.environ["RATCHET_REPORTS"])
-    now, failures = {}, []
+    now, failed, unread, failures = {}, {}, set(), []
     for suite, pattern in suites(os.environ["RATCHET_TESTS"]).items():
+        metric = f"tests.{suite}"
         try:
-            now[f"tests.{suite}"] = passed_tests(suite, pattern, reports)
+            now[metric], failed[metric] = count(suite, pattern, reports)
         except Failure as failure:
+            unread.add(metric)
             failures.append(str(failure))
-    if failures:
-        raise Failure("\n".join(failures))
 
-    base, before = earlier()
+    try:
+        base, before = earlier()
+        steps = lowered(base) if base else {}
+    except Failure as failure:
+        raise Failure("\n".join([*failures, str(failure)])) from failure
     if before is None:
-        print("::warning::ratchet: no earlier numbers for this branch; these are the first.")
-    rows, failures = compare(now, base, before or {}, lowered(base) if base else {})
-    table = "\n".join(["| Number | Before | Now | |", "| --- | ---: | ---: | --- |", *rows])
-    print(table)
-    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(summary, "a") as file:
-            file.write(f"{table}\n")
+        print("::warning::ratchet: no earlier numbers for this branch, so only a suite without a result can fail.")
+    rows, lower = compare(now, failed, unread, base, before or {}, steps)
+    failures += lower
+    report(rows, failures)
     if failures:
         raise Failure("\n".join(failures))
 
+    # A later change must not be compared with a run that was not complete.
+    if any(failed.values()) or os.environ.get("RATCHET_JOB") in ("failure", "cancelled"):
+        print("ratchet: this run has failures, so its numbers are not stored.")
+        return
     tree = git("rev-parse", "HEAD^{tree}")
     record = {
         "schema": SCHEMA,
