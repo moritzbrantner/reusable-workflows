@@ -66,7 +66,7 @@ function generateValidateWorkflow(options: AdoptionOptions) {
     "",
     "concurrency:",
     "  group: ${{ github.workflow }}-${{ github.ref }}",
-    "  cancel-in-progress: true",
+    "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
     "",
     "jobs:",
     ...jobs.flatMap((job) => indentBlock(job, 2)),
