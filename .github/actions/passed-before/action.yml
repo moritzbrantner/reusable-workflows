@@ -81,6 +81,12 @@ inputs:
       (modes tree and find).
     required: false
     default: ""
+  merge_queue:
+    description: >-
+      "true" lets a merge queue's run take the pull request's result as well (mode tree). Only for a
+      workflow whose pull request run starts every job that is left out in the queue.
+    required: false
+    default: "false"
   working_directory:
     description: Directory inside the checkout that the paths are relative to.
     required: false
@@ -162,6 +168,7 @@ runs:
         PASSED_MODE: ${{ inputs.mode }}
         PASSED_WORKFLOW: ${{ inputs.workflow }}
         PASSED_ARTIFACT: ${{ inputs.artifact }}
+        PASSED_MERGE_QUEUE: ${{ inputs.merge_queue }}
         PASSED_EXTRA: ${{ inputs.extra }}
         PASSED_ENABLED: ${{ inputs.enabled }}
         GH_TOKEN: ${{ inputs.token }}
