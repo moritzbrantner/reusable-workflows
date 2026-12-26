@@ -1,7 +1,7 @@
 name: Ratchet
 description: >-
-  Fail when fewer tests ran and passed than on the default branch. The numbers come from the run's
-  JUnit reports and tighten by themselves. Runs as a step after `merge-ready`, with
+  Fail when fewer tests ran and passed than on the default branch, or more were skipped. The numbers
+  come from the run's JUnit reports and tighten by themselves. Runs as a step after `merge-ready`, with
   `if: !cancelled()` so that its verdict also shows when that one failed; the job needs
   `actions: read` and `contents: read`.
 
@@ -9,8 +9,16 @@ inputs:
   tests:
     description: >-
       One line per suite, `<suite>: <file name pattern>`. Every JUnit report with a matching name in
-      the downloaded artifacts belongs to the suite, so shards add up. Each suite needs a report.
+      the downloaded artifacts belongs to the suite, so shards add up. Each suite needs a report,
+      unless `selected` says that the workflow left it out.
     required: true
+  selected:
+    description: >-
+      One line `<suite>: true` or `<suite>: false` for each suite that the workflow runs only for some
+      changes. The value must come from the output of the job that selects, never from the result of
+      the suite's own job. Anything but true or false fails.
+    required: false
+    default: ""
   artifacts:
     description: Glob of the names of this run's artifacts that hold the reports.
     required: true
@@ -22,7 +30,7 @@ inputs:
 runs:
   using: composite
   steps:
-    # Commits and trees of the default branch, and the files that lower a number.
+    # Commits and trees of the default branch, and the files that declare a step.
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         path: .ratchet-checkout
@@ -41,6 +49,7 @@ runs:
       shell: bash
       env:
         RATCHET_TESTS: ${{ inputs.tests }}
+        RATCHET_SELECTED: ${{ inputs.selected }}
         RATCHET_REPORTS: ${{ runner.temp }}/ratchet-reports
         RATCHET_CHECKOUT: .ratchet-checkout
         RATCHET_JOB: ${{ job.status }}
